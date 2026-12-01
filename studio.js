@@ -3291,6 +3291,153 @@
     } finally {bitmap.close?.();}
   }
 
+  function autoLayoutTextBlocks(text) {
+    const sections = text.replace(/\r\n?/g,'\n').trim().split(/\n[ \t]*\n+/).map(section => section.trim()).filter(Boolean);
+    if (!sections.length) return {title:'',body:[]};
+    const first = sections[0].split('\n')[0];
+    const looksLikeHeading = (value,limit) => value.length <= limit && !/[.!?。！？:]$/.test(value) && !/^(?:[#\-*•]|\d+[.)])/.test(value);
+    let title = '';
+    if (/^#\s+/.test(first) || ((sections.length > 1 || sections[0].includes('\n')) && looksLikeHeading(first,100))) {
+      title = first.replace(/^#\s+/,'');
+      sections[0] = sections[0].slice(first.length).trim();
+      if (!sections[0]) sections.shift();
+    }
+    const body = sections.flatMap((section,index) => {
+      const explicit = section.match(/^#{2,6}\s+([^\n]+)\n?([\s\S]*)$/);
+      if (explicit) return [
+        {type:'legacy',...legacyBlockDefaults('contentHeading'),text:explicit[1].trim()},
+        ...(explicit[2].trim() ? [{type:'legacy',...legacyBlockDefaults('contentText'),text:explicit[2].trim()}] : [])
+      ];
+      const heading = !section.includes('\n') && looksLikeHeading(section,65) && sections[index+1]?.length > 85;
+      return [{type:'legacy',...legacyBlockDefaults(heading ? 'contentHeading' : 'contentText'),text:section}];
+    });
+    return {title,body};
+  }
+
+  function makeAutoLayout(text,images) {
+    const {title,body} = autoLayoutTextBlocks(text);
+    const photo = (type,image) => ({type:'legacy',...legacyBlockDefaults(type),...image});
+    const blocks = title ? [{type:'legacy',...legacyBlockDefaults('subtitle'),text:title}] : [];
+    if (images.length) blocks.push(photo('highlightImage',images[0]));
+
+    const remaining = images.slice(1);
+    const stops = body.flatMap((block,index) => block.legacyType === 'contentText' ? [index+1] : []);
+    const groups = Math.min(remaining.length,Math.max(1,Math.ceil(remaining.length/4),Math.ceil(stops.length/2)));
+    const after = new Map();
+    for (let group=0; group<groups; group++) {
+      const photos = remaining.slice(Math.floor(group*remaining.length/groups),Math.floor((group+1)*remaining.length/groups));
+      const insertAt = stops[Math.ceil((group+1)*stops.length/groups)-1] ?? body.length;
+      const row = photos.map(image => ({
+        ...photo('contentQuoteImage',image),
+        ...(photos.length > 1 ? {studioRowId:`auto-photo-row-${group}`} : {})
+      }));
+      after.set(insertAt,[...(after.get(insertAt) || []),...row]);
+    }
+    blocks.push(...(after.get(0) || []),...body.flatMap((block,index) => [block,...(after.get(index+1) || [])]));
+    return {title:title.slice(0,120) || 'งาน Reflection ใหม่',blocks};
+  }
+
+  const autoLayoutDialog = $('#autoLayoutDialog');
+  const autoLayoutForm = $('#autoLayoutForm');
+  const autoLayoutText = $('#autoLayoutText');
+  const autoLayoutStatus = $('#autoLayoutStatus');
+  const autoLayoutImages = $('#autoLayoutImages');
+  const autoLayoutDrop = $('#autoLayoutDrop');
+  const autoLayoutFiles = [];
+  let autoLayoutRun;
+
+  function renderAutoLayoutFiles() {
+    const list = $('#autoLayoutFileList');
+    list.replaceChildren(...autoLayoutFiles.map((file,index) => {
+      const item = document.createElement('li');
+      const label = document.createElement('span');
+      const remove = document.createElement('button');
+      label.textContent = file.name;
+      remove.type = 'button';
+      remove.textContent = 'ลบ';
+      remove.setAttribute('aria-label',`ลบ ${file.name}`);
+      remove.addEventListener('click',() => {autoLayoutFiles.splice(index,1);renderAutoLayoutFiles()});
+      item.append(label,remove);
+      return item;
+    }));
+    list.hidden = !autoLayoutFiles.length;
+    updateAutoLayoutReady();
+  }
+
+  function updateAutoLayoutReady() {
+    $('#generateAutoLayout').disabled = !autoLayoutText.value.trim() && !autoLayoutFiles.length;
+  }
+
+  function addAutoLayoutFiles(files) {
+    if (autoLayoutRun) return;
+    autoLayoutFiles.push(...files);
+    autoLayoutStatus.hidden = true;
+    renderAutoLayoutFiles();
+  }
+
+  $('#openAutoLayout').addEventListener('click',() => autoLayoutDialog.showModal());
+  $('#closeAutoLayout').addEventListener('click',() => autoLayoutDialog.close());
+  autoLayoutDialog.addEventListener('close',() => {
+    autoLayoutRun = null;
+    $('#autoLayoutFields').disabled = false;
+    autoLayoutStatus.hidden = true;
+  });
+  autoLayoutText.addEventListener('input',updateAutoLayoutReady);
+  autoLayoutImages.addEventListener('change',() => {
+    addAutoLayoutFiles(autoLayoutImages.files);
+    autoLayoutImages.value = '';
+  });
+  autoLayoutDrop.addEventListener('dragover',event => {
+    if (!event.dataTransfer?.types.includes('Files')) return;
+    event.preventDefault();
+    autoLayoutDrop.classList.add('drag-over');
+  });
+  autoLayoutDrop.addEventListener('dragleave',() => autoLayoutDrop.classList.remove('drag-over'));
+  autoLayoutDrop.addEventListener('drop',event => {
+    event.preventDefault();
+    autoLayoutDrop.classList.remove('drag-over');
+    addAutoLayoutFiles(event.dataTransfer.files);
+  });
+
+  autoLayoutForm.addEventListener('submit',async event => {
+    event.preventDefault();
+    if (autoLayoutRun || $('#generateAutoLayout').disabled) return;
+    const run = autoLayoutRun = {};
+    const text = autoLayoutText.value;
+    const files = [...autoLayoutFiles];
+    const images = [];
+    const rejected = [];
+    $('#autoLayoutFields').disabled = true;
+    autoLayoutStatus.hidden = false;
+    try {
+      for (const [index,file] of files.entries()) {
+        autoLayoutStatus.textContent = `กำลังเตรียมรูป ${index+1} จาก ${files.length}`;
+        try {
+          const asset = await prepareImageAsset(file);
+          images.push({src:asset.src,aspectRatio:asset.aspectRatio,alt:file.name.replace(/\.[^.]+$/,'')});
+        } catch {rejected.push(file.name);}
+        if (autoLayoutRun !== run || !autoLayoutDialog.open) return;
+      }
+      if (rejected.length) {
+        autoLayoutStatus.textContent = `เปิดรูปไม่ได้ ${rejected.join(', ')} กรุณาลบหรือเปลี่ยนไฟล์ก่อนจัดหน้า`;
+        return;
+      }
+      const {title,blocks} = makeAutoLayout(text,images);
+      if (!blocks.length) return;
+      autoLayoutFiles.length = 0;
+      autoLayoutForm.reset();
+      renderAutoLayoutFiles();
+      autoLayoutDialog.close();
+      enterEditor(title,blocks);
+      scheduleSave();
+    } finally {
+      if (autoLayoutRun === run) {
+        autoLayoutRun = null;
+        $('#autoLayoutFields').disabled = false;
+      }
+    }
+  });
+
   async function applyFile(file, insertAt) {
     if (!file || !file.type.startsWith('image/')) return;
     const targetId = selectedId;
