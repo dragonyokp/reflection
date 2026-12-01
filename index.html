@@ -9,11 +9,11 @@
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
   <link href="https://fonts.googleapis.com/css2?family=IBM+Plex+Sans+Thai:wght@400;500;600;700&family=Manrope:wght@400;500;600;700;800&display=swap" rel="stylesheet">
   <link rel="stylesheet" href="legacy-preview.css?v=3">
-  <link rel="stylesheet" href="studio.css?v=88">
+  <link rel="stylesheet" href="studio.css?v=89">
   <script src="article-templates.js?v=9" defer></script>
   <script src="vendor/ffmpeg/ffmpeg.js" defer></script>
   <script src="app.js?v=5" defer></script>
-  <script src="studio.js?v=76" defer></script>
+  <script src="studio.js?v=77" defer></script>
 </head>
 <body>
   <div class="app-shell">
@@ -74,7 +74,7 @@
         <div class="audio-layout">
           <section class="audio-card audio-input-card">
             <div class="audio-card-head"><span class="audio-step">01</span><div><h2>เลือกไฟล์เสียง</h2><p>ไฟล์จะถูกประมวลผลในเครื่อง ไม่ได้อัปโหลดไปที่เซิร์ฟเวอร์</p></div></div>
-            <label id="audioDrop" class="audio-drop"><input id="audioFile" type="file" accept="audio/*,.mp3,.wav,.m4a,.aac,.ogg"><span class="audio-upload-icon">↑</span><b>ลากไฟล์มาวางที่นี่</b><small>หรือเลือกไฟล์จากอุปกรณ์ · MP3, WAV, M4A, AAC</small><span class="audio-choose">เลือกไฟล์เสียง</span></label>
+            <label id="audioDrop" class="audio-drop"><input id="audioFile" type="file" accept="audio/*,.mp3,.wav,.m4a,.aac,.ogg,.flac"><span class="audio-upload-icon">↑</span><b>ลากไฟล์มาวางที่นี่</b><small>หรือเลือกไฟล์จากอุปกรณ์ · MP3, WAV, M4A, AAC, OGG หรือ FLAC</small><span class="audio-choose">เลือกไฟล์เสียง</span></label>
             <div id="audioFileInfo" class="audio-file-info" hidden><span class="file-audio-icon">♫</span><div><b id="audioFileName"></b><small id="audioFileSize"></small></div><button id="removeAudio" type="button" aria-label="นำไฟล์ออก">×</button></div>
             <div id="sourceAudioPreview" class="audio-preview" hidden><label>ไฟล์ต้นฉบับ</label><audio id="sourceAudio" controls></audio></div>
           </section>
@@ -96,7 +96,7 @@
       <section id="editorView" class="editor-view" hidden>
         <div class="editor-toolbar">
           <button id="backToGallery" class="back-button" type="button"><span>←</span> เทมเพลต</button>
-          <div class="document-name"><span class="doc-status"></span><span id="documentTitle">งาน Reflection</span><small id="saveStatus" role="status">ยังไม่บันทึก</small></div>
+          <div class="document-name"><span class="doc-status"></span><input id="documentTitle" aria-label="ชื่องาน" value="งาน Reflection" maxlength="120"><small id="saveStatus" role="status">ยังไม่บันทึก</small></div>
           <div class="editor-actions"><button id="undoBtn" class="tool-button" title="เลิกทำ" aria-label="เลิกทำ">↶</button><button id="redoBtn" class="tool-button" title="ทำซ้ำ" aria-label="ทำซ้ำ">↷</button><span class="toolbar-separator"></span><button id="saveBtn" class="save-button" type="button">บันทึกร่าง</button><button id="editorExport" class="editor-export" type="button">ส่งออก <span>↗</span></button></div>
         </div>
         <div class="workspace">
@@ -104,19 +104,11 @@
             <div class="rail-head"><h2 id="componentsTitle">องค์ประกอบ</h2></div>
             <div class="rail-scroll" id="componentsShelf" aria-labelledby="componentsTitle">
               <div id="legacyToolGroups"></div>
-              <section class="tool-category" aria-labelledby="toolsFreeTitle"><h3 class="tool-category-title" id="toolsFreeTitle">องค์ประกอบพื้นฐาน</h3><div class="insert-grid">
-                <button data-add="heading" draggable="true" type="button"><span class="insert-glyph">T<span>t</span></span><b>หัวข้อ</b></button>
-                <button data-add="text" draggable="true" type="button"><span class="insert-glyph text-glyph">¶</span><b>ข้อความ</b></button>
-                <button data-add="quote" draggable="true" type="button"><span class="insert-glyph quote-glyph">“</span><b>คำพูด</b></button>
+              <section class="tool-category" aria-labelledby="toolsFreeTitle"><h3 class="tool-category-title" id="toolsFreeTitle">องค์ประกอบเพิ่มเติม</h3><div class="insert-grid">
                 <button data-add="banner" draggable="true" type="button"><span class="insert-glyph banner-glyph">▰</span><b>แถบเน้น</b></button>
-                <button data-add="image" data-image-style="normal" draggable="true" type="button"><span class="insert-glyph image-glyph">▧</span><b>รูปปกติ</b></button>
-                <button data-add="image" data-image-style="highlight" draggable="true" type="button"><span class="insert-glyph image-glyph highlight-glyph">▧</span><b>รูป Highlight</b></button>
-                <button data-add="image" data-image-style="green" draggable="true" type="button"><span class="insert-glyph image-glyph green-highlight-glyph">▧</span><b>Highlight พื้นเขียว</b></button>
-                <button data-add="image" data-image-style="greenText" draggable="true" type="button"><span class="insert-glyph image-glyph green-highlight-glyph">▧</span><b>พื้นเขียว + ข้อความ</b></button>
-                <button data-add="split" draggable="true" type="button"><span class="insert-glyph split-glyph">▤</span><b>รูป + เนื้อหา</b></button>
+                <button data-add="split" draggable="true" type="button"><span class="insert-glyph split-glyph">▤</span><b>รูปคู่ข้อความ พื้นเรียบ</b></button>
                 <button data-add="divider" draggable="true" type="button"><span class="insert-glyph divider-glyph">—</span><b>เส้นคั่น</b></button>
                 <button data-add="button" draggable="true" type="button"><span class="insert-glyph button-glyph">↗</span><b>ปุ่มลิงก์</b></button>
-                <button data-add="columns" draggable="true" type="button"><span class="insert-glyph columns-glyph">▥</span><b>สองคอลัมน์</b></button>
                 <button data-add="spacer" draggable="true" type="button"><span class="insert-glyph spacer-glyph">↕</span><b>ช่องว่าง</b></button>
               </div></section>
               <details class="tool-category graphic-tools" id="graphicTools" hidden>
@@ -127,6 +119,8 @@
           </aside>
           <section class="canvas-workspace" aria-label="พื้นที่ออกแบบ">
             <div class="canvas-controls">
+              <button type="button" id="toggleComponents" aria-controls="componentsShelf" aria-expanded="true">ซ่อนองค์ประกอบ</button>
+              <button type="button" id="previewBoard">อ่านตัวอย่าง</button>
               <div id="boardTextTools" class="board-text-tools" role="group" aria-label="จัดรูปแบบข้อความ">
                 <button type="button" data-text-format="bold" aria-label="ตัวหนา" aria-pressed="false" title="ตัวหนา" disabled><strong>B</strong></button>
                 <button type="button" data-text-format="italic" aria-label="ตัวเอียง" aria-pressed="false" title="ตัวเอียง" disabled><em>I</em></button>
@@ -142,7 +136,7 @@
       </section>
 
       <section id="exportView" class="export-view" hidden aria-labelledby="exportPageTitle">
-        <div class="export-page-toolbar"><button id="backToEditor" class="back-button" type="button"><span>←</span> กลับไปแก้ไข</button><span class="export-page-step"><i></i> EXPORT YOUR REFLECTION</span></div>
+        <div class="export-page-toolbar"><button id="backToEditor" class="back-button" type="button"><span>←</span> กลับไปแก้ไข</button></div>
         <div class="export-page-content">
           <p class="eyebrow"><span>ขั้นตอนสุดท้าย</span> · เลือกรูปแบบไฟล์</p>
           <h1 id="exportPageTitle">ส่งออกผลงาน</h1>
@@ -160,6 +154,14 @@
         </div>
       </section>
     </main>
+    <dialog id="draftDialog" class="export-dialog" aria-labelledby="draftDialogTitle">
+      <div class="dialog-head"><h2 id="draftDialogTitle">เปิดงานที่บันทึกไว้</h2><button type="button" class="close-dialog" id="closeDraft" aria-label="ปิด">×</button></div>
+      <ul id="draftList"></ul>
+    </dialog>
+    <dialog id="boardPreview" class="export-dialog board-reading-dialog" aria-labelledby="boardPreviewTitle">
+      <div class="dialog-head"><h2 id="boardPreviewTitle">ตัวอย่างสำหรับอ่าน</h2><button type="button" class="close-dialog" id="closeBoardPreview" aria-label="ปิดตัวอย่างสำหรับอ่าน">×</button></div>
+      <article id="boardReadingContent" class="source-page-render"></article>
+    </dialog>
     <dialog id="boardSettings" class="export-dialog board-settings" aria-labelledby="boardSettingsTitle">
       <div class="dialog-head"><h2 id="boardSettingsTitle">ตั้งค่าองค์ประกอบ</h2><button id="closeBoardSettings" class="close-dialog" type="button" aria-label="ปิดการตั้งค่า">×</button></div>
       <div id="inspector" class="inspector"></div>
@@ -171,6 +173,7 @@
         <button id="downloadFreeWebps" class="dialog-secondary" type="button">ดาวน์โหลด WebP งานกราฟิกเดิม</button>
       </div>
       <p id="exportAssetStatus" class="export-asset-status" role="status" hidden></p>
+      <label class="cms-export-path">โฟลเดอร์รูปใน CMS (ไม่บังคับ)<input id="cmsImageDirectory" type="text" placeholder="/storage/newsroom/refaction/…" spellcheck="false"></label>
       <textarea id="exportCode" spellcheck="false" aria-label="โค้ด HTML ที่ส่งออก"></textarea>
       <iframe id="freeExportPreview" title="ตัวอย่างจากโค้ดที่ส่งออก" sandbox="" hidden></iframe>
       <div class="dialog-actions"><p id="exportFeedback" class="export-feedback" role="status"></p><button id="downloadHtml" class="dialog-secondary" type="button">ดาวน์โหลด .html</button><button id="copyHtml" class="editor-export" type="button">คัดลอกโค้ด <span aria-hidden="true">↗</span></button></div>

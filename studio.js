@@ -13,6 +13,7 @@
   const exportCode = $('#exportCode');
   const templatePreviewDialog = $('#templatePreviewDialog');
   const DRAFT_KEY = 'reflectionStudioDraftV1';
+  const DRAFT_FALLBACK = 'reflectionStudioDraftsV2';
   const DRAFT_DB_NAME = 'reflectionStudioDrafts';
   const DRAFT_STORE = 'drafts';
   const ARTBOARD_WIDTH = 1000;
@@ -150,8 +151,11 @@
 
   function legacyElementName(element) { return legacyBlockMap.get(element.legacyType)?.name || 'รูปแบบ Reflection'; }
   const shelfLabels = {
+    subtitle:'หัวเรื่อง', audio:'เสียง', subtitleAudio:'หัวเรื่องและเสียง',
+    highlightImage:'รูปนำแบบกว้าง', highlightGreenEmpty:'รูปนำพื้นเขียว',
+    highlightGreenText:'รูปนำพื้นเขียวพร้อมข้อความ',
     contentHeading:'หัวข้อ H4', contentText:'ข้อความ', contentBlockquote:'คำพูดอ้างอิง',
-    contentSplitQuoteLeft:'Quote รูปซ้าย', contentSplitQuoteRight:'Quote รูปขวา',
+    contentSplitQuoteLeft:'คำพูดคู่รูปซ้าย', contentSplitQuoteRight:'คำพูดคู่รูปขวา',
     contentSplitImageLeft:'รูปซ้าย ครึ่งเขียว', contentSplitImageRight:'รูปขวา ครึ่งเขียว',
     contentPortraitQuote:'รูปคู่คำพูด', contentModal:'ปุ่ม Popup', contentSpeakers:'คำพูดหลายคน'
   };
@@ -163,7 +167,8 @@
   function renderLegacyTools() {
     const root = $('#legacyToolGroups');
     if (!root || !legacyPatterns) return;
-    root.innerHTML = legacyPatterns.groups.map(group => `<section class="tool-category legacy-tool-category" aria-labelledby="legacyGroup-${group.id}"><h3 class="tool-category-title" id="legacyGroup-${group.id}">${escapeHtml(group.title)}</h3><div class="insert-grid">${legacyBlocks.filter(block=>block.group===group.id).map(block=>`<button class="legacy-tool-card" data-legacy-add="${escapeHtml(block.id)}" draggable="true" type="button" aria-label="เพิ่ม ${escapeHtml(shelfLabels[block.id] || block.name)}">${group.id === 'content' ? toolPreviewMarkup(block.id) : legacyMiniMarkup(block.mini)}<b>${escapeHtml(shelfLabels[block.id] || block.name)}</b></button>`).join('')}</div></section>`).join('');
+    const labels = {heading:'หัวเรื่องและเสียง',highlight:'รูปนำ',content:'เนื้อหาบทความ'};
+    root.innerHTML = legacyPatterns.groups.map(group => `<section class="tool-category legacy-tool-category" aria-labelledby="legacyGroup-${group.id}"><h3 class="tool-category-title" id="legacyGroup-${group.id}">${escapeHtml(labels[group.id] || group.title)}</h3><div class="insert-grid">${legacyBlocks.filter(block=>block.group===group.id).map(block=>`<button class="legacy-tool-card" data-legacy-add="${escapeHtml(block.id)}" draggable="true" type="button" aria-label="เพิ่ม ${escapeHtml(shelfLabels[block.id] || block.name)}">${group.id === 'content' ? toolPreviewMarkup(block.id) : legacyMiniMarkup(block.mini)}<b>${escapeHtml(shelfLabels[block.id] || block.name)}</b></button>`).join('')}</div></section>`).join('');
     root.querySelectorAll('[data-legacy-add]').forEach(button => {
       button.addEventListener('click',() => addLegacyBlock(button.dataset.legacyAdd));
       button.addEventListener('dragstart',event => {
@@ -272,6 +277,7 @@
   }
 
   function showMode(mode) {
+    if (mode !== 'editor' && !editorView.hidden) savePendingDraft();
     galleryView.hidden = mode !== 'gallery';
     editorView.hidden = mode !== 'editor';
     $('#audioView').hidden = mode !== 'audio';
@@ -425,7 +431,12 @@
 
   function renderThumb(template) {
     if (template.markup) {
-      const preview=sourceThumbMarkup(template.markup);
+      const sections = splitTemplateMarkup(template);
+      const features = /^(?:half|split|portraitQuote|imageGrid|textGrid|media|iconCards|quote)/;
+      const firstFeature = sections.findIndex(section => features.test(section.sourceKind));
+      const markup = firstFeature > 2 ?
+        sections.slice(firstFeature-1,firstFeature+6).map(section => wrapTemplateFragment(section.markup,section.sourcePath)).join('') : template.markup;
+      const preview=sourceThumbMarkup(markup);
       return `<div class="template-thumb source-template-thumb${template.visualTemplate?' visual-template-thumb':''}" aria-hidden="true"><div class="source-template-preview">${template.visualTemplate?`<div class="source-template-page">${preview}</div>`:preview}</div></div>`;
     }
     const lines = (count = 3, extra = '') => `<div class="page-lines ${extra}">${Array.from({length:count},(_,i)=>`<i class="line-${i+1}"></i>`).join('')}</div>`;
@@ -647,8 +658,11 @@
   }
 
   let editorDocumentVersion = 0;
-  function enterEditor(title, blocks) {
+  let activeDraftId;
+  function enterEditor(title, blocks, draft) {
+    savePendingDraft();
     editorDocumentVersion += 1;
+    activeDraftId = draft?.id || (globalThis.crypto?.randomUUID?.() || `draft-${Date.now()}-${Math.random().toString(36).slice(2)}`);
     activeTextField = null;
     activeImage = null;
     selectOnlyFreeBox(null);
@@ -665,8 +679,10 @@
     selectedId = elements[0]?.id || null;
     undoStack = [];
     redoStack = [];
-    $('#documentTitle').textContent = title;
-    $('#saveStatus').textContent = 'ยังไม่บันทึก';
+    $('#documentTitle').value = title;
+    $('#cmsImageDirectory').value = draft?.imageDirectory || '';
+    setComponentsVisible(!matchMedia('(max-width: 1024px)').matches);
+    $('#saveStatus').textContent = draft ? 'เปิดจากร่างที่บันทึกไว้' : 'ยังไม่บันทึก';
     const canvasViewport=$('#canvasViewport');
     if(canvasViewport) {canvasViewport.scrollTop=0;canvasViewport.scrollLeft=0;}
     showMode('editor');
@@ -685,7 +701,7 @@
       element.type === 'freeLayout' ? 'งานกราฟิกจากร่างเดิม' :
       element.type === 'image' ? imageStyleName(element.imageStyle) : titleFor(element.type);
     return `<div class="canvas-block board-section${sourceClass}${selected}" data-id="${element.id}"${legacy} draggable="true">
-      <div class="board-section-header" tabindex="0"><b>${escapeHtml(name)}</b><button class="canvas-remove-block" data-canvas-remove="${element.id}" type="button" title="ลบ ${escapeHtml(name)}" aria-label="ลบ ${escapeHtml(name)}">×</button></div>
+      <div class="board-section-header" tabindex="0"><b>${escapeHtml(name)}</b><button class="canvas-block-settings" data-canvas-settings type="button" title="ตั้งค่า ${escapeHtml(name)}" aria-label="ตั้งค่า ${escapeHtml(name)}">⋯</button><button class="canvas-remove-block" data-canvas-remove="${element.id}" type="button" title="ลบ ${escapeHtml(name)}" aria-label="ลบ ${escapeHtml(name)}">×</button></div>
       ${renderBlockBody(element)}
     </div>`;
   }
@@ -712,7 +728,7 @@
     if (element.type === 'banner') return `<section class="board-block-content banner-block" style="background:${background};color:${safeColor(element.color||'#ffffff')};text-align:${element.align||'center'};padding:${padding||36}px"><h2 style="${textStyle({...element,fontSize:Math.max(22,Number(element.fontSize)||24)})}" contenteditable="true" data-part="title">${textHtml(element.title)}</h2><p style="${textStyle(element)}" contenteditable="true" data-part="text">${textHtml(element.text)}</p></section>`;
     if (element.type === 'button') return `<div class="board-block-content button-block" style="text-align:${element.align||'left'}"><a href="${escapeHtml(safeHref(element.url))}" style="display:inline-block;padding:${padding||14}px 24px;background:${background};color:${safeColor(element.color||'#ffffff')};font-size:${Math.max(18,Number(element.fontSize)||18)}px;border-radius:6px;text-decoration:none" contenteditable="true" data-part="text">${textHtml(element.text)}</a></div>`;
     if (element.type === 'columns') return `<div class="board-block-content columns-block" style="background:${background};padding:${padding||24}px;--column-text-size:${Math.max(18,Number(element.fontSize)||18)}px;color:${safeColor(element.color)}"><div><h3 contenteditable="true" data-part="leftTitle">${textHtml(element.leftTitle)}</h3><p contenteditable="true" data-part="leftText">${textHtml(element.leftText)}</p></div><div><h3 contenteditable="true" data-part="rightTitle">${textHtml(element.rightTitle)}</h3><p contenteditable="true" data-part="rightText">${textHtml(element.rightText)}</p></div></div>`;
-    if (element.type === 'spacer') return `<div class="board-block-content spacer-block" style="height:${Math.max(18,Math.min(320,Number(element.height)||48))}px"><span>ช่องว่าง · ${Math.max(18,Number(element.height)||48)} px</span></div>`;
+    if (element.type === 'spacer') return `<div class="board-block-content spacer-block" style="height:${cmsSpacing(element).pixels}px"><span>ช่องว่าง · ${cmsSpacing(element).label}</span></div>`;
     return `<div class="board-block-content divider-block"><hr></div>`;
   }
 
@@ -1330,8 +1346,13 @@
       $$('[contenteditable="true"][data-part]',block).forEach(node => {
         const format = element.textFormats?.[boardTextKey(node)];
         if (!format) return;
-        if (format.bold) node.style.fontWeight = '700';
-        if (format.italic) node.style.fontStyle = 'italic';
+        if (format.html) node.innerHTML = inlineMarkHtml(format.html);
+        for (const [tag,marked] of [['strong',format.bold],['em',format.italic]]) {
+          if (!marked) continue;
+          const wrapper = document.createElement(tag);
+          wrapper.append(...node.childNodes);
+          node.append(wrapper);
+        }
         if (format.align) {
           const alignBox = node.closest('.button-block') || node;
           alignBox.style.textAlign = format.align;
@@ -1341,7 +1362,7 @@
     }
     artboard.style.width = `${ARTBOARD_WIDTH}px`;
     artboard.style.minHeight = '1400px';
-    artboard.style.transform = `scale(${zoom})`;
+    artboard.style.zoom = String(zoom);
     $('#zoomLabel').textContent = `${Math.round(zoom*100)}%`;
     const viewport=$('#canvasViewport');
     const viewportStyle=getComputedStyle(viewport);
@@ -1371,7 +1392,7 @@
   }
 
   function designFields(element,{background=true,align=true,padding=true}={}) {
-    let fields = `<div class="inspector-group"><h3>ตัวอักษรและสี</h3>${field('สีตัวอักษร',`<input type="color" data-prop="color" value="${safeColor(element.color||'#20271e')}">`)}${field('ขนาดตัวอักษร',`<div class="range-line"><span>ขนาด</span><b data-size-value>${Math.max(18,Number(element.fontSize)||18)} px</b></div><input type="range" min="18" max="72" step="1" data-prop="fontSize" value="${Math.max(18,Number(element.fontSize)||18)}">`)}`;
+    let fields = `<div class="inspector-group"><h3>รูปลักษณ์บนบอร์ด</h3><p class="field-hint">CMS ใช้ขนาด สี และระยะห่างตามคลาสของหน้า Reflection</p>${field('สีตัวอักษร',`<input type="color" data-prop="color" value="${safeColor(element.color||'#20271e')}">`)}${field('ขนาดตัวอักษร',`<div class="range-line"><span>ขนาด</span><b data-size-value>${Math.max(18,Number(element.fontSize)||18)} px</b></div><input type="range" min="18" max="72" step="1" data-prop="fontSize" value="${Math.max(18,Number(element.fontSize)||18)}">`)}`;
     if (background) fields += field('สีพื้นหลัง',`<input type="color" data-prop="background" value="${safeColor(element.background||'#f5f5f1')}">`);
     if (align) fields += field('แนววาง',alignmentFields(element));
     if (padding) fields += field('ระยะหายใจ',`<div class="range-line"><span>รอบเนื้อหา</span><b data-padding-value>${Math.max(0,Number(element.padding)||0)} px</b></div><input type="range" min="0" max="96" step="4" data-prop="padding" value="${Math.max(0,Number(element.padding)||0)}">`);
@@ -1449,7 +1470,7 @@
     } else if (element.type === 'columns') {
       fields += `<div class="inspector-group"><h3>คอลัมน์ซ้าย</h3>${field('หัวข้อ',`<input type="text" data-prop="leftTitle" value="${escapeHtml(element.leftTitle||'')}">`)}${field('เนื้อหา',`<textarea data-prop="leftText">${escapeHtml(element.leftText||'')}</textarea>`)}</div><div class="inspector-group"><h3>คอลัมน์ขวา</h3>${field('หัวข้อ',`<input type="text" data-prop="rightTitle" value="${escapeHtml(element.rightTitle||'')}">`)}${field('เนื้อหา',`<textarea data-prop="rightText">${escapeHtml(element.rightText||'')}</textarea>`)}</div>${designFields(element,{background:true,align:false,padding:true})}`;
     } else if (element.type === 'spacer') {
-      fields = `<div class="inspector-group"><h3>ระยะห่าง</h3>${field('ความสูง',`<div class="range-line"><span>ปรับช่องว่างแนวตั้ง</span><b data-height-value>${Number(element.height)||48} px</b></div><input type="range" min="18" max="320" step="6" data-prop="height" value="${Number(element.height)||48}">`)}</div>`;
+      fields = `<div class="inspector-group"><h3>ระยะห่างใน CMS</h3>${field('ระยะห่างแนวตั้ง',`<select data-prop="spacing" aria-label="ระยะห่างแนวตั้ง">${cmsSpacingOptions.map(option => `<option value="${option.step}"${cmsSpacing(element).step === option.step ? ' selected' : ''}>${option.label}</option>`).join('')}</select>`)}</div>`;
     } else {
       fields = '<div class="inspector-group"><p class="field-hint">เส้นคั่นใช้แบ่งช่วงเนื้อหา</p></div>';
     }
@@ -1595,6 +1616,7 @@
   function setProperty(id, key, value, render = true) {
     const element = elements.find(item => item.id === id);
     if (!element) return;
+    if (element[key] !== value && element.textFormats?.[key]) delete element.textFormats[key].html;
     element[key] = value;
     if (render) {
       renderArtboard();
@@ -1944,6 +1966,9 @@
       return;
     }
     const part = target.dataset.part || 'text';
+    const key = boardTextKey(target);
+    const format = element.textFormats?.[key];
+    if (format?.html) format.html = inlineMarkHtml(target.innerHTML);
     const value = target.innerText.replace(/\u00a0/g,' ').trimEnd();
     const speakerIndex = target.dataset.boardSpeaker;
     if (speakerIndex !== undefined) {
@@ -1978,6 +2003,21 @@
     return node.dataset.boardSpeaker === undefined ? node.dataset.part : `speaker:${node.dataset.boardSpeaker}:${node.dataset.part}`;
   }
 
+  function inlineMarkHtml(markup) {
+    const fragment = document.createElement('template');
+    fragment.innerHTML = markup;
+    const visit = node => {
+      if (node.nodeType === Node.TEXT_NODE) return escapeHtml(node.data);
+      if (node.nodeType !== Node.ELEMENT_NODE) return '';
+      const tag = {b:'strong',strong:'strong',i:'em',em:'em'}[node.localName];
+      const content = [...node.childNodes].map(visit).join('');
+      if (tag) return `<${tag}>${content}</${tag}>`;
+      if (node.localName === 'br') return '<br>';
+      return ['div','p'].includes(node.localName) ? '<br>' + content : content;
+    };
+    return [...fragment.content.childNodes].map(visit).join('');
+  }
+
   function currentBoardText() {
     if (!activeTextField || activeTextField.elementId !== selectedId) return null;
     const block = $(`.canvas-block[data-id="${selectedId}"]`,artboard);
@@ -2008,7 +2048,8 @@
     const format = source ? {
       bold:Boolean(wholeTextMark(node,'strong')), italic:Boolean(wholeTextMark(node,'em')),
       align:textAlignClasses.find(name => node.classList.contains(name))?.slice(5)
-    } : item?.textFormats?.[activeTextField?.key];
+    } : {...item?.textFormats?.[activeTextField?.key],
+      bold:node && Boolean(wholeTextMark(node,'strong')),italic:node && Boolean(wholeTextMark(node,'em'))};
     $$('[data-text-format]',boardTextTools).forEach(button => {
       const key = button.dataset.textFormat;
       const isAlignment = ['left','center','right'].includes(key);
@@ -2056,6 +2097,52 @@
     const id = selectedId;
     const isMark = command === 'bold' || command === 'italic';
     const sourceRoot = node.closest('[data-source-render]');
+    const selection = getSelection();
+    const range = selection?.rangeCount ? selection.getRangeAt(0) : null;
+    if (isMark && range && !range.collapsed && node.contains(range.startContainer) && node.contains(range.endContainer)) {
+      const before = clone(elements);
+      const styled = sourceRoot ? new Set($$('span[style]',node)) : null;
+      if (!document.execCommand(command,false)) return;
+      const live = elements.find(item => item.id === id);
+      if (sourceRoot) {
+        $$('b,i',node).forEach(mark => {
+          const tag = document.createElement(mark.localName === 'b' ? 'strong' : 'em');
+          tag.append(...mark.childNodes);
+          mark.replaceWith(tag);
+        });
+        $$('span[style]',node).filter(span => !styled.has(span)).forEach(span => {
+          const tags = [];
+          if (/^(?:bold|[6-9]00)$/.test(span.style.fontWeight)) tags.push('strong');
+          if (span.style.fontStyle === 'italic') tags.push('em');
+          let content = [...span.childNodes];
+          for (const tag of tags) {
+            const mark = document.createElement(tag);
+            mark.append(...content);
+            content = [mark];
+          }
+          span.replaceWith(...content);
+        });
+        live.markup = sourceHtmlFromPreview(sourceRoot);
+      } else {
+        live.textFormats ||= {};
+        const key = boardTextKey(node);
+        const format = live.textFormats[key] ||= {};
+        delete format.bold;
+        delete format.italic;
+        format.html = inlineMarkHtml(node.innerHTML);
+      }
+      if (JSON.stringify(before) !== JSON.stringify(elements)) {
+        if (editBaseline && JSON.stringify(editBaseline) !== JSON.stringify(before)) undoStack.push(editBaseline);
+        undoStack.push(before);
+        redoStack = [];
+        $('#undoBtn').disabled = false;
+        $('#redoBtn').disabled = true;
+        editBaseline = clone(elements);
+        scheduleSave();
+      }
+      updateBoardTextTools();
+      return;
+    }
     if (document.activeElement === node) node.blur();
     const next = clone(elements);
     const element = next.find(item => item.id === id);
@@ -2587,23 +2674,33 @@
     });
   }
 
-  let saveTimer;
+  let saveTimer, pendingDraft;
+  const draftPayload = () => ({id:activeDraftId,title:$('#documentTitle').value.trim() || 'งาน Reflection ใหม่',imageDirectory:$('#cmsImageDirectory').value.trim(),elements:clone(elements),nextId,savedAt:Date.now()});
+
+  function savePendingDraft() {
+    clearTimeout(saveTimer);
+    const pending = pendingDraft;
+    pendingDraft = null;
+    if (pending) pending();
+  }
+
   function scheduleSave() {
     const revision = ++draftSaveRevision;
-    const payload = {title:$('#documentTitle').textContent,elements:clone(elements),nextId};
+    const payload = draftPayload();
     clearTimeout(saveTimer);
-    saveTimer = setTimeout(async () => {
+    pendingDraft = async () => {
       try {
         await persistDraft(payload);
         if (!galleryView.hidden) refreshResumeButton();
-        if (revision === draftSaveRevision) $('#saveStatus').textContent = 'บันทึกอัตโนมัติแล้ว';
+        if (payload.id === activeDraftId && revision === draftSaveRevision) $('#saveStatus').textContent = 'บันทึกอัตโนมัติแล้ว';
       } catch {
-        if (revision === draftSaveRevision) {
+        if (payload.id === activeDraftId && revision === draftSaveRevision) {
           $('#saveStatus').textContent = 'บันทึกร่างไม่สำเร็จ';
           showToast('บันทึกไม่สำเร็จ ตรวจสอบพื้นที่จัดเก็บของเบราว์เซอร์');
         }
       }
-    }, 600);
+    };
+    saveTimer = setTimeout(savePendingDraft, 600);
   }
 
   function openDraftDatabase() {
@@ -2625,35 +2722,40 @@
     return draftDbPromise;
   }
 
-  async function readDraftRecord() {
+  async function readDraftRecords(countOnly = false) {
     const db = await openDraftDatabase();
     return new Promise((resolve,reject) => {
       const transaction = db.transaction(DRAFT_STORE,'readonly');
-      const request = transaction.objectStore(DRAFT_STORE).get('current');
-      request.onsuccess = () => resolve(request.result || null);
+      const store = transaction.objectStore(DRAFT_STORE);
+      const request = countOnly ? store.count() : store.getAll();
+      request.onsuccess = () => resolve(request.result);
       request.onerror = () => reject(request.error || new Error('Could not read draft'));
     });
   }
 
-  async function readSavedDraft() {
-    try {
-      const draft = await readDraftRecord();
-      if (draft) return draft;
-    } catch {}
-    try {
-      const stored = localStorage.getItem(DRAFT_KEY);
-      return stored && stored !== 'indexeddb' ? JSON.parse(stored) : null;
-    } catch {return null;}
-  }
-
-  async function hasSavedDraft() {
-    try {if (localStorage.getItem(DRAFT_KEY)) return true;} catch {}
-    try {return Boolean(await readDraftRecord());} catch {return false;}
+  async function readSavedDrafts() {
+    await draftSaveQueue;
+    const records = new Map();
+    const add = draft => {
+      if (!draft || !Array.isArray(draft.elements)) return;
+      const id = draft.id || 'current';
+      if (!records.has(id) || (draft.savedAt || 0) >= (records.get(id).savedAt || 0)) records.set(id,{...draft,id});
+    };
+    try { add(JSON.parse(localStorage.getItem(DRAFT_KEY))); } catch {}
+    try { Object.values(JSON.parse(localStorage.getItem(DRAFT_FALLBACK)) || {}).forEach(add); } catch {}
+    try { (await readDraftRecords()).forEach(add); } catch {}
+    return [...records.values()].sort((a,b) => (b.savedAt || 0) - (a.savedAt || 0));
   }
 
   async function refreshResumeButton() {
     const revision = ++resumeCheckRevision;
-    const available = await hasSavedDraft();
+    let available = false;
+    try {
+      const older = localStorage.getItem(DRAFT_KEY);
+      available = Boolean(Object.keys(JSON.parse(localStorage.getItem(DRAFT_FALLBACK)) || {}).length) ||
+        (older !== 'indexeddb' && Array.isArray(JSON.parse(older)?.elements));
+    } catch {}
+    if (!available) try { available = (await readDraftRecords(true)) > 0; } catch {}
     if (revision === resumeCheckRevision) $('#resumeDraft').hidden = !available;
   }
 
@@ -2663,14 +2765,17 @@
         const db = await openDraftDatabase();
         await new Promise((resolve,reject) => {
           const transaction = db.transaction(DRAFT_STORE,'readwrite');
-          transaction.objectStore(DRAFT_STORE).put(payload,'current');
+          transaction.objectStore(DRAFT_STORE).put(payload,payload.id);
           transaction.oncomplete = resolve;
           transaction.onerror = () => reject(transaction.error || new Error('Could not save draft'));
           transaction.onabort = () => reject(transaction.error || new Error('Draft save was interrupted'));
         });
-        try {localStorage.setItem(DRAFT_KEY,'indexeddb');} catch {}
       } catch (databaseError) {
-        try {localStorage.setItem(DRAFT_KEY,JSON.stringify(payload));}
+        try {
+          const drafts = JSON.parse(localStorage.getItem(DRAFT_FALLBACK)) || {};
+          drafts[payload.id] = payload;
+          localStorage.setItem(DRAFT_FALLBACK,JSON.stringify(drafts));
+        }
         catch {throw databaseError;}
       }
     });
@@ -2682,7 +2787,8 @@
     $('#saveStatus').textContent = 'กำลังบันทึกร่าง…';
     const revision = ++draftSaveRevision;
     clearTimeout(saveTimer);
-    const payload = {title:$('#documentTitle').textContent,elements:clone(elements),nextId};
+    pendingDraft = null;
+    const payload = draftPayload();
     try {
       await persistDraft(payload);
       if (!galleryView.hidden) refreshResumeButton();
@@ -2694,6 +2800,14 @@
     }
   }
 
+  const cmsSpacingOptions = [
+    {step:4,label:'เล็ก',pixels:32},
+    {step:5,label:'กลาง',pixels:48},
+    {step:7,label:'ใหญ่',pixels:96}
+  ];
+  const cmsSpacing = element => cmsSpacingOptions.find(option => String(option.step) === element.spacing) ||
+    cmsSpacingOptions.reduce((best,option) => Math.abs(option.pixels-(element.height || 48)) < Math.abs(best.pixels-(element.height || 48)) ? option : best);
+
   function elementToLegacyMarkup(element) {
     if (element.type === 'freeLayout') {
       if (!element.boxes.some(box => !box.hidden)) return '';
@@ -2701,12 +2815,14 @@
     }
     const heading = textHtml(element.title || '');
     const text = textHtml(element.text || '');
-    const image = `<figure class="text-center"><img class="img-fluid" src="#" alt="${escapeHtml(element.alt || '')}"></figure>`;
+    const image = `<figure class="text-center"><img class="img-fluid" src="${escapeHtml(element.exportSrc || '#')}" alt="${escapeHtml(element.alt || '')}"></figure>`;
     if (element.type === 'heading') return `<h4>${text}</h4>`;
     if (element.type === 'text') return `<p>${text}</p>`;
     if (element.type === 'quote') return `<blockquote><p>${text}</p></blockquote>`;
-    if (element.type === 'image') return image + (element.imageStyle === 'greenText' && element.caption ? `
-<p>${textHtml(element.caption)}</p>` : '');
+    if (element.type === 'image') {
+      const type = {highlight:'highlightImage',green:'highlightGreenEmpty',greenText:'highlightGreenText'}[element.imageStyle];
+      return type ? legacyPatterns.generateHtml([{...element,type,src:element.exportSrc || ''}]) : image;
+    }
     if (element.type === 'split') {
       const media = `<div class="col-md-6">${image}</div>`;
       const copy = `<div class="col-md-6"><h4>${heading}</h4><p>${text}</p></div>`;
@@ -2715,31 +2831,40 @@
     if (element.type === 'banner') return `<div class="bg-green-gradient-vertical mb-md-6 mb-5 pb-md-6 pb-5">\n    <div class="container">\n        <div class="row justify-content-center">\n            <div class="col-md-10 col-xl-8 col-xxl-6">\n                ${element.title ? `<h2 class="news__subtitle mb-4">${heading}</h2>\n                ` : ''}<p class="text-white">${text}</p>\n            </div>\n        </div>\n    </div>\n</div>`;
     if (element.type === 'button') return `<p class="my-5"><a href="${escapeHtml(safeHref(element.url))}" class="btn btn--primary"><span class="btn__text btn__text--sm">${textHtml(element.text)}</span></a></p>`;
     if (element.type === 'columns') return `<div class="container">\n    <div class="row my-5">\n        <div class="col-md-6">\n            <h4>${textHtml(element.leftTitle)}</h4>\n            <p class="mb-0">${textHtml(element.leftText)}</p>\n        </div>\n        <div class="col-md-6">\n            <h4>${textHtml(element.rightTitle)}</h4>\n            <p class="mb-0">${textHtml(element.rightText)}</p>\n        </div>\n    </div>\n</div>`;
-    if (element.type === 'spacer') return '<div class="py-5"></div>';
+    if (element.type === 'spacer') return `<div class="py-${cmsSpacing(element).step}"></div>`;
     if (element.type === 'divider') return '<hr class="hr-lg-dark-green my-4">';
     return '';
   }
 
-  function exportPhotoRow(photos) {
+  const uploadedImage = src => /^(?:data:image\/|blob:)/i.test(src || '');
+  const imageFilename = (element,index = 0) => `reflection-${activeDraftId.slice(-8)}-${element.id}-${index+1}.webp`;
+  const exportImageSrc = (element,index,directory) => directory === null ? '' : directory + imageFilename(element,index);
+
+  function exportPhotoRow(photos,directory) {
     const column = {2:'col-md-6',3:'col-md-4',4:'col-md-3'}[photos.length];
     const cells = photos.map(photo => {
-      const original = photo.type === 'sourcePage' && photo.originalImages?.[0];
-      const image = original ? cleanSourceMarkup(original) : `<img class="img-fluid" src="#" alt="${escapeHtml(photo.alt || '')}">`;
+      const sourceTag = photo.type === 'sourcePage' ? photo.markup.match(/<img\b[^>]*>/i)?.[0] : '';
+      const original = sourceTag && photo.originalImages?.[0];
+      const uploaded = sourceTag ? /\bsrc=["'](?:data:image\/|blob:)/i.test(sourceTag) : uploadedImage(photo.src);
+      const src = uploaded && exportImageSrc(photo,0,directory);
+      const image = src && sourceTag ? cleanSourceMarkup(sourceTag.replace(/\bsrc=(["'])(?:data:image\/|blob:)[^"']*\1/i,`src="${escapeHtml(src)}"`))
+        : !src && original ? cleanSourceMarkup(original) : `<img class="img-fluid" src="${escapeHtml(src || '#')}" alt="${escapeHtml(photo.alt || '')}">`;
       return `<div class="${column}"><figure class="text-center my-5">${image}</figure></div>`;
     });
     return `<div class="container">\n<div class="row justify-content-center">\n${cells.join('\n')}\n</div>\n</div>`;
   }
 
-  function buildExport(items = elements) {
+  function buildExport(items = elements,directory = null) {
     const contentParts=[];
     const formattedFields = new Map();
     const tokenPrefix = `REFLECTION_FORMAT_${Date.now().toString(36)}_`;
-    const mark = (value,format) => String(value ?? '').split('\n').map(line => {
+    const markLine = (line,format) => {
       if (!line) return '';
       const token = `${tokenPrefix}${formattedFields.size}_END`;
       formattedFields.set(token,{value:line,format});
       return token;
-    }).join('\n');
+    };
+    const mark = (value,format) => format.html ? markLine(value,format) : String(value ?? '').split('\n').map(line => markLine(line,format)).join('\n');
     let legacyRun=[];
     let sourceRun = '';
     let sourcePath = [];
@@ -2760,7 +2885,7 @@
       if (end-index > 1) {
         flushLegacy();
         flushSource();
-        contentParts.push(exportPhotoRow(items.slice(index,end)));
+        contentParts.push(exportPhotoRow(items.slice(index,end),directory));
         index = end-1;
         continue;
       }
@@ -2770,9 +2895,11 @@
         const originalImages = element.originalImages || originalTemplate?.markup?.match(/<img\b[^>]*>/gi) || [];
         let imageIndex = 0;
         const markup = stripNestedWrappers(cleanSourceMarkup(element.markup).replace(/<img\b[^>]*>/gi,tag => {
-          const original = originalImages[imageIndex++];
+          const slot = imageIndex++;
+          const original = originalImages[slot];
           const localImage = /\bsrc=(["'])(?:data:image\/|blob:)[^"']*\1/i;
           if (!localImage.test(tag)) return tag;
+          if (directory !== null) return tag.replace(localImage,`src="${escapeHtml(exportImageSrc(element,slot,directory))}"`);
           return original ? cleanSourceMarkup(original) : tag.replace(localImage,'src="#"');
         }));
         if (markup) {
@@ -2790,7 +2917,7 @@
       if (element.textFormats) {
         exportElement = clone(element);
         for (const [key,format] of Object.entries(element.textFormats)) {
-          if (!format.align && !format.bold && !format.italic) continue;
+          if (!format.align && !format.bold && !format.italic && !format.html) continue;
           const speaker = key.match(/^speaker:(\d+):(quote|name)$/);
           if (speaker) {
             const record = exportElement.speakers?.[speaker[1]];
@@ -2800,10 +2927,11 @@
           }
         }
       }
-      if (exportElement.type === 'legacy') legacyRun.push({...exportElement,type:exportElement.legacyType,src:''});
+      const exportSrc = uploadedImage(element.src) ? exportImageSrc(element,0,directory) : '';
+      if (exportElement.type === 'legacy') legacyRun.push({...exportElement,type:exportElement.legacyType,src:exportSrc});
       else {
         flushLegacy();
-        const markup=elementToLegacyMarkup(exportElement);
+        const markup=elementToLegacyMarkup({...exportElement,exportSrc});
         if (markup) contentParts.push(markup);
       }
     }
@@ -2828,6 +2956,11 @@
         }
       }
       let replacement = document.createTextNode(value);
+      if (format.html) {
+        const content = document.createElement('template');
+        content.innerHTML = inlineMarkHtml(format.html);
+        replacement = content.content;
+      }
       for (const [enabled,tag] of [[format.bold,'strong'],[format.italic,'em']]) {
         if (!enabled) continue;
         const wrapper = document.createElement(tag);
@@ -2885,40 +3018,49 @@
     setTimeout(() => URL.revokeObjectURL(url),5000);
   }
 
+  function boardImagesForExport() {
+    return $$('img[src]',artboard).flatMap(image => {
+      if (!uploadedImage(image.getAttribute('src')) || !image.closest(boardImageFrame) || image.closest('[data-free-box]')) return [];
+      const element = elements.find(item => item.id === image.closest('.board-section')?.dataset.id);
+      return element ? [{image,name:imageFilename(element,Number(image.dataset.sourceImage)||0)}] : [];
+    });
+  }
+
+  function openBoardPreview() {
+    const markup = buildExport(elements,'');
+    if (!markup.trim()) { showToast('ยังไม่มีเนื้อหาให้แสดง'); return; }
+    const fragment = document.createElement('template');
+    fragment.innerHTML = markup;
+    const sources = new Map(boardImagesForExport().map(({name,image}) => [name,image.getAttribute('src')]));
+    $$('img',fragment.content).forEach(image => {
+      const src = image.getAttribute('src');
+      if (sources.has(src)) image.setAttribute('src',sources.get(src));
+    });
+    $$('a[href]',fragment.content).forEach(link => {
+      link.setAttribute('href',safeHref(link.getAttribute('href')));
+      link.target = '_blank';
+      link.rel = 'noopener';
+    });
+    $('#boardReadingContent').innerHTML = sourcePreviewMarkup(fragment.innerHTML,true);
+    $('#boardPreview').showModal();
+  }
+
   let exportMeasurements = new Map();
   async function exportDesignImage() {
     const button = $('#openImageExport');
-    const images = [...artboard.querySelectorAll('img[src]')].filter(image => {
-      const frame = image.closest(boardImageFrame);
-      const src = image.getAttribute('src').trim();
-      return frame && src && src !== '#' &&
-        !frame.matches('.source-template-green-frame:not(.has-user-image)');
-    });
+    const images = boardImagesForExport().map(record => ({...record,measurement:exportMeasurements.get(record.image)}));
     if (!images.length) {showToast('ไม่มีรูปภาพให้ส่งออก');return;}
     const buttonMarkup = button.innerHTML;
     button.disabled = true;
-    const editorWasHidden = editorView.hidden;
-    const editorStyle = editorView.getAttribute('style');
     try {
-      editorView.hidden = false;
-      Object.assign(editorView.style,{position:'fixed',left:'-100000px',top:'0',visibility:'hidden',pointerEvents:'none',zIndex:'-1',width:'1280px',height:'100vh'});
-      await new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve)));
-      const fileTitle = ($('#documentTitle').textContent.trim() || 'reflection-design').replace(/[\\/:*?"<>|]+/g,'-');
-      const usedNames = new Set();
       let exported = 0;
       let failed = 0;
       let firstError = null;
-      for (const [index,image] of images.entries()) {
+      for (const [index,{image,name,measurement}] of images.entries()) {
         button.textContent = `กำลังส่งออกรูป ${index+1}/${images.length}…`;
         try {
-          const {blob} = await createCroppedWebp(image,exportMeasurements.get(image));
-          const label = (image.alt || 'image').replace(/[\\/:*?"<>|]+/g,'-').trim() || 'image';
-          let filename = `${fileTitle}-${String(index+1).padStart(2,'0')}-${label}`;
-          let unique = filename;
-          let suffix = 2;
-          while (usedNames.has(unique)) unique = `${filename}-${suffix++}`;
-          usedNames.add(unique);
-          downloadWebp(blob,unique + '.webp');
+          const {blob} = await createCroppedWebp(image,measurement);
+          downloadWebp(blob,name);
           exported++;
           await new Promise(resolve => setTimeout(resolve,350));
         } catch (error) {
@@ -2931,9 +3073,6 @@
     } catch (error) {
       showToast(error?.message || 'ส่งออก WebP ไม่สำเร็จ');
     } finally {
-      editorView.hidden = editorWasHidden;
-      if (editorStyle === null) editorView.removeAttribute('style');
-      else editorView.setAttribute('style',editorStyle);
       button.disabled = false;
       button.innerHTML = buttonMarkup;
     }
@@ -2954,7 +3093,12 @@
   function updateExportCode() {
       const freeLayouts = freeLayoutsForExport();
       $('#freeExportOptions').hidden = !freeLayouts.length;
-      exportCode.value = buildExport(elements);
+      const input = $('#cmsImageDirectory');
+      const path = input.value.trim();
+      const directory = path && /^\/(?!\/)[^?#<>"\\\s]*$/.test(path) ? path.replace(/\/+$/,'') + '/' : '';
+      input.setCustomValidity(path && !directory ? 'ใส่พาธที่ขึ้นต้นด้วย / เช่น /storage/newsroom/refaction/' : '');
+      exportCode.value = buildExport(elements,directory);
+      $('#copyHtml').disabled = $('#downloadHtml').disabled = !exportCode.value.trim() || !input.validity.valid;
       $('#exportFeedback').textContent = '';
       const fragment = document.createElement('template');
       fragment.innerHTML = exportCode.value;
@@ -2966,6 +3110,8 @@
       }).length;
       const embedded = assets.filter(node => (node.getAttribute('src') || node.getAttribute('href'))?.startsWith('data:')).length;
       const notes = [];
+      if (!exportCode.value.trim()) notes.push('ยังไม่มีเนื้อหาให้ส่งออก');
+      if (!input.validity.valid) notes.push(input.validationMessage);
       if (freeLayouts.length) notes.push('ดาวน์โหลด WebP ของงานกราฟิกเดิม แล้วอัปโหลดใน CMS โดยใช้ชื่อไฟล์ตามโค้ด');
       if (missing) notes.push(`มีไฟล์สื่อ ${missing} รายการที่ต้องใส่พาธจริงหลังอัปโหลดเข้า CMS`);
       if (embedded) notes.push(`มีไฟล์ฝังในโค้ด ${embedded} รายการ หาก CMS ตัดออก ให้อัปโหลดไฟล์ใน CMS แล้วใช้พาธของไฟล์`);
@@ -3036,9 +3182,18 @@
     const viewport=$('#canvasViewport');
     const viewportStyle=getComputedStyle(viewport);
     const horizontalPadding=parseFloat(viewportStyle.paddingLeft||0)+parseFloat(viewportStyle.paddingRight||0);
-    const available = Math.max(320,viewport.clientWidth-horizontalPadding-8);
-    zoom = Math.max(.38,Math.min(1,available / ARTBOARD_WIDTH));
+    const available = Math.max(200,viewport.clientWidth-horizontalPadding);
+    zoom = Math.min(1,available / ARTBOARD_WIDTH);
     renderArtboard();
+    viewport.scrollLeft = 0;
+  }
+
+  function setComponentsVisible(visible) {
+    editorView.classList.toggle('components-collapsed',!visible);
+    $('.left-rail',editorView).hidden = !visible;
+    const toggle = $('#toggleComponents');
+    toggle.setAttribute('aria-expanded',String(visible));
+    toggle.textContent = visible ? 'ซ่อนองค์ประกอบ' : 'แสดงองค์ประกอบ';
   }
 
   function blobToDataUrl(blob) {
@@ -3055,7 +3210,14 @@
   }
 
   async function prepareImageAsset(file) {
-    if (!window.createImageBitmap) return {src:await blobToDataUrl(file),optimized:false,bytes:file.size,aspectRatio:null};
+    const verifiedOriginal = async () => {
+      const src = await blobToDataUrl(file);
+      const image = new Image();
+      image.src = src;
+      await image.decode();
+      return {src,optimized:false,bytes:file.size,aspectRatio:image.naturalHeight/image.naturalWidth};
+    };
+    if (!window.createImageBitmap) return verifiedOriginal();
     let bitmap;
     let aspectRatio = null;
     try {
@@ -3075,7 +3237,7 @@
         catch {bitmap = sourceBitmap;}
       } else bitmap = sourceBitmap;
       if (bitmap !== sourceBitmap) sourceBitmap.close?.();
-    } catch {return {src:await blobToDataUrl(file),optimized:false,bytes:file.size,aspectRatio:null};}
+    } catch {return verifiedOriginal();}
     try {
       const canvas = document.createElement('canvas');
       canvas.width = bitmap.width;
@@ -3140,6 +3302,21 @@
     $('#downloadAudioLabel').textContent = `ดาวน์โหลดไฟล์ ${label}`;
   }
 
+  function clearAudioResult() {
+    $('#audioResult').hidden = true;
+    $('#audioProgressWrap').hidden = true;
+    $('#resultAudio').removeAttribute('src');
+    $('#resultAudio').load();
+    $('#downloadAudio').removeAttribute('href');
+    if (audioResultUrl) URL.revokeObjectURL(audioResultUrl);
+    audioResultUrl = null;
+  }
+
+  function setAudioFilename() {
+    const name = ($('#audioOutputName').value.trim() || 'reflection-audio').replace(/[\\/:*?"<>|]/g,'-');
+    $('#downloadAudio').download = name + $('#outputExtension').textContent;
+  }
+
   function setAudioFile(file) {
     if (!file || audioBusy) return;
     if (!file.type.startsWith('audio/') && !/\.(mp3|wav|m4a|aac|ogg|flac)$/i.test(file.name)) {
@@ -3155,8 +3332,7 @@
     $('#sourceAudioPreview').hidden = false;
     $('#sourceAudio').src = audioFileUrl;
     $('#audioOutputName').value = file.name.replace(/\.[^.]+$/,'').replace(/[\\/:*?"<>|]/g,'-');
-    $('#audioResult').hidden = true;
-    if (audioResultUrl) {URL.revokeObjectURL(audioResultUrl);audioResultUrl=null;}
+    clearAudioResult();
     $('#convertAudio').disabled = !audioEngine?.loaded || audioBusy;
   }
 
@@ -3231,7 +3407,7 @@
       $('#audioProgressPercent').textContent = '25%';
       $('#audioProgressBar').style.width = '25%';
       await audioEngine.writeFile(inputName,new Uint8Array(await audioFileObject.arrayBuffer()));
-      const encodeArgs = ['-i',inputName,'-vn','-af','aformat=channel_layouts=mono,pan=stereo|c0=c0|c1=c0','-c:a',codec,'-b:a',$('#audioBitrate').value];
+      const encodeArgs = ['-i',inputName,'-vn','-ac','2','-c:a',codec,'-b:a',$('#audioBitrate').value];
       if (format === 'mp4') encodeArgs.push('-movflags','+faststart');
       encodeArgs.push(outputName);
       const status = await audioEngine.exec(encodeArgs);
@@ -3242,9 +3418,8 @@
       const blob = new Blob([data],{type:format === 'mp3' ? 'audio/mpeg' : 'audio/mp4'});
       if (audioResultUrl) URL.revokeObjectURL(audioResultUrl);
       audioResultUrl = URL.createObjectURL(blob);
-      const baseName = ($('#audioOutputName').value.trim() || 'reflection-audio').replace(/[\\/:*?"<>|]/g,'-');
       $('#downloadAudio').href = audioResultUrl;
-      $('#downloadAudio').download = `${baseName}.${format}`;
+      setAudioFilename();
       $('#resultAudio').src = audioResultUrl;
       $('#resultDetails').textContent = `${(blob.size/1024/1024).toFixed(2)} MB · ${format === 'mp3' ? 'MP3' : 'AAC'} · Stereo · ${$('#audioBitrate').value}`;
       $('#audioProgressPercent').textContent = '100%';
@@ -3309,15 +3484,44 @@
     const resumeButton = $('#resumeDraft');
     resumeButton.disabled = true;
     try {
-      const draft = await readSavedDraft();
-      if (!draft) {resumeButton.hidden = true;return;}
-      enterEditor(draft.title || 'งาน Reflection',draft.elements || []);
-      nextId = Math.max(nextId,Number(draft.nextId)||1);
+      savePendingDraft();
+      const drafts = await readSavedDrafts();
+      if (!drafts.length) {resumeButton.hidden = true;return;}
+      const fallbackTitle = 'งาน Reflection ใหม่';
+      const list = $('#draftList');
+      list.replaceChildren(...drafts.map(draft => {
+        const item = document.createElement('li');
+        const button = document.createElement('button');
+        const title = document.createElement('b');
+        const detail = document.createElement('small');
+        title.textContent = draft.title || fallbackTitle;
+        const firstText = draft.elements.find(element => element.text?.trim())?.text.trim().split('\n')[0];
+        if (firstText && draft.title === fallbackTitle) title.textContent = firstText.slice(0,80);
+        detail.textContent = draft.savedAt ? new Date(draft.savedAt).toLocaleString('th-TH') : 'ร่างจากเวอร์ชันก่อน';
+        button.append(title,detail);
+        button.addEventListener('click',() => {
+          $('#draftDialog').close();
+          enterEditor(draft.title || fallbackTitle,draft.elements,draft);
+          nextId = Math.max(nextId,Number(draft.nextId)||1);
+        });
+        item.append(button);
+        return item;
+      }));
+      $('#draftDialog').showModal();
     } catch { showToast('เปิดร่างที่บันทึกไว้ไม่สำเร็จ'); }
     finally {resumeButton.disabled = false;}
   });
   $('#backToGallery').addEventListener('click',() => {
     showMode('gallery');
+  });
+  document.addEventListener('visibilitychange',() => {
+    if (document.hidden) savePendingDraft();
+  });
+  $('#closeDraft').addEventListener('click',() => $('#draftDialog').close());
+  $('#documentTitle').addEventListener('input',scheduleSave);
+  $('#cmsImageDirectory').addEventListener('input',() => {
+    updateExportCode();
+    scheduleSave();
   });
   $('#editorExport').addEventListener('click',() => {
     exportMeasurements = new Map($$('img[src]',artboard).map(image => [image,measureExportImage(image)]));
@@ -3364,6 +3568,12 @@
     renderInspector();
     if (!boardSettings.open) boardSettings.showModal();
   }
+  artboard.addEventListener('click',event => {
+    const button = event.target.closest('[data-canvas-settings]');
+    if (!button) return;
+    event.stopImmediatePropagation();
+    openBlockDetails(button.closest('.board-section-header'));
+  },true);
   artboard.addEventListener('contextmenu',event => {
     const header = event.target.closest('.board-section-header');
     if (!header || event.target.closest('button')) return;
@@ -3404,11 +3614,18 @@
   }));
   $$('.insert-grid [data-add]').forEach(button => button.addEventListener('dragend',() => {draggedType=null}));
   $('#zoomIn').addEventListener('click',() => {zoom=Math.min(1.35,zoom+.1);renderArtboard()});
-  $('#zoomOut').addEventListener('click',() => {zoom=Math.max(.55,zoom-.1);renderArtboard()});
+  $('#zoomOut').addEventListener('click',() => {zoom=Math.max(.25,zoom-.1);renderArtboard()});
   $('#fitCanvas').addEventListener('click',fitCanvasToView);
+  $('#previewBoard').addEventListener('click',openBoardPreview);
+  $('#closeBoardPreview').addEventListener('click',() => $('#boardPreview').close());
+  $('#boardPreview').addEventListener('close',() => $('#boardReadingContent').replaceChildren());
+  $('#toggleComponents').addEventListener('click',event => {
+    setComponentsVisible(event.currentTarget.getAttribute('aria-expanded') !== 'true');
+    fitCanvasToView();
+  });
 
   document.addEventListener('keydown',event => {
-    if (editorView.hidden || exportDialog.open || boardSettings.open ||
+    if (editorView.hidden || exportDialog.open || boardSettings.open || $('#boardPreview').open ||
       event.target.closest?.('input,textarea,select,[contenteditable]')) return;
     const key = event.key.toLowerCase();
     const {layout} = currentFreeBox();
@@ -3921,7 +4138,6 @@
     }
     if (prop === 'fontSize') $('[data-size-value]',inspector)?.replaceChildren(`${value} px`);
     if (prop === 'padding') $('[data-padding-value]',inspector)?.replaceChildren(`${value} px`);
-    if (prop === 'height') $('[data-height-value]',inspector)?.replaceChildren(`${value} px`);
   });
   inspector.addEventListener('change',event => {
     if (event.target.matches('[data-speaker-prop]')) { if(!inspectorBaseline)inspectorBaseline=clone(elements); commitInspectorEdit(); return; }
@@ -3929,7 +4145,7 @@
     if (!prop) return;
     if (!inspectorBaseline) inspectorBaseline = clone(elements);
     if(prop==='sourceImageWidth') {commitInspectorEdit();return;}
-    const numericProps = ['width','fontSize','padding','radius','height'];
+    const numericProps = ['width','fontSize','padding','radius'];
     setProperty(selectedId,prop,numericProps.includes(prop)?Number(event.target.value):event.target.value,false);
     commitInspectorEdit();
   });
@@ -3953,9 +4169,10 @@
   $('#audioFile').addEventListener('change',() => setAudioFile($('#audioFile').files?.[0]));
   $('#audioOutputFormat').addEventListener('change',() => {
     updateAudioOutputUI();
-    $('#audioResult').hidden = true;
-    if (audioResultUrl) {URL.revokeObjectURL(audioResultUrl);audioResultUrl=null;}
+    clearAudioResult();
   });
+  $('#audioBitrate').addEventListener('change',clearAudioResult);
+  $('#audioOutputName').addEventListener('input',setAudioFilename);
   $('#removeAudio').addEventListener('click',() => {
     audioFileObject = null;
     if (audioFileUrl) URL.revokeObjectURL(audioFileUrl);
@@ -3964,9 +4181,7 @@
     $('#audioFileInfo').hidden = true;
     $('#sourceAudioPreview').hidden = true;
     $('#sourceAudio').removeAttribute('src');
-    $('#audioResult').hidden = true;
-    $('#resultAudio').removeAttribute('src');
-    if (audioResultUrl) {URL.revokeObjectURL(audioResultUrl);audioResultUrl=null;}
+    clearAudioResult();
     $('#convertAudio').disabled = true;
   });
   $('#loadEngine').addEventListener('click',loadAudioEngine);
@@ -3982,7 +4197,7 @@
   });
 
   document.addEventListener('keydown',event => {
-    if (editorView.hidden || exportDialog.open || boardSettings.open) return;
+    if (editorView.hidden || exportDialog.open || boardSettings.open || $('#boardPreview').open) return;
     if ((event.ctrlKey || event.metaKey) && event.key.toLowerCase() === 'z' && !event.target.closest('[contenteditable="true"]')) {event.preventDefault();event.shiftKey?redo():undo()}
     if ((event.ctrlKey || event.metaKey) && event.key.toLowerCase() === 's') {event.preventDefault();saveDraft()}
     if ((event.key === 'Delete' || event.key === 'Backspace') && !event.target.closest('[contenteditable],textarea,input,select,button')) {
