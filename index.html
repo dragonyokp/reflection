@@ -9,11 +9,11 @@
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
   <link href="https://fonts.googleapis.com/css2?family=IBM+Plex+Sans+Thai:wght@400;500;600;700&family=Manrope:wght@400;500;600;700;800&display=swap" rel="stylesheet">
   <link rel="stylesheet" href="legacy-preview.css?v=3">
-  <link rel="stylesheet" href="studio.css?v=87">
+  <link rel="stylesheet" href="studio.css?v=88">
   <script src="article-templates.js?v=9" defer></script>
   <script src="vendor/ffmpeg/ffmpeg.js" defer></script>
   <script src="app.js?v=5" defer></script>
-  <script src="studio.js?v=75" defer></script>
+  <script src="studio.js?v=76" defer></script>
 </head>
 <body>
   <div class="app-shell">
@@ -101,12 +101,8 @@
         </div>
         <div class="workspace">
           <aside class="left-rail">
-            <div class="rail-head"><h2>เครื่องมือ</h2></div>
-            <div class="shelf-tabs" role="tablist" aria-label="เครื่องมือออกแบบ">
-              <button type="button" role="tab" id="componentsTab" aria-selected="true" aria-controls="componentsShelf">องค์ประกอบ</button>
-              <button type="button" role="tab" id="freeTab" aria-selected="false" aria-controls="freeShelf" tabindex="-1">ออกแบบอิสระ</button>
-            </div>
-            <div class="rail-scroll" id="componentsShelf" role="tabpanel" aria-labelledby="componentsTab">
+            <div class="rail-head"><h2 id="componentsTitle">องค์ประกอบ</h2></div>
+            <div class="rail-scroll" id="componentsShelf" aria-labelledby="componentsTitle">
               <div id="legacyToolGroups"></div>
               <section class="tool-category" aria-labelledby="toolsFreeTitle"><h3 class="tool-category-title" id="toolsFreeTitle">องค์ประกอบพื้นฐาน</h3><div class="insert-grid">
                 <button data-add="heading" draggable="true" type="button"><span class="insert-glyph">T<span>t</span></span><b>หัวข้อ</b></button>
@@ -123,23 +119,9 @@
                 <button data-add="columns" draggable="true" type="button"><span class="insert-glyph columns-glyph">▥</span><b>สองคอลัมน์</b></button>
                 <button data-add="spacer" draggable="true" type="button"><span class="insert-glyph spacer-glyph">↕</span><b>ช่องว่าง</b></button>
               </div></section>
-            </div>
-            <div class="rail-scroll free-shelf" id="freeShelf" role="tabpanel" aria-labelledby="freeTab" hidden>
-              <div id="cmsComposer"></div>
               <details class="tool-category graphic-tools" id="graphicTools" hidden>
                 <summary>งานกราฟิกจากร่างเดิม</summary>
-              <div class="free-tool-grid">
-                <button type="button" data-free-select-tool aria-pressed="true" title="เลือก (V)"><span class="free-tool-sample" aria-hidden="true">↖</span>เลือก</button>
-                <button type="button" draggable="true" data-free-tool="rect" aria-pressed="false" title="สี่เหลี่ยม (R)"><span class="free-tool-sample free-sample-rect" aria-hidden="true"></span>สี่เหลี่ยม</button>
-                <button type="button" draggable="true" data-free-tool="ellipse" aria-pressed="false" title="วงรี (O)"><span class="free-tool-sample free-sample-ellipse" aria-hidden="true"></span>วงรี</button>
-                <button type="button" draggable="true" data-free-tool="line" aria-pressed="false" title="เส้น (L)"><span class="free-tool-sample free-sample-line" aria-hidden="true"></span>เส้น</button>
-                <button type="button" draggable="true" data-free-tool="triangle" aria-pressed="false"><span class="free-tool-sample free-sample-triangle" aria-hidden="true"></span>สามเหลี่ยม</button>
-                <button type="button" draggable="true" data-free-tool="diamond" aria-pressed="false"><span class="free-tool-sample free-sample-diamond" aria-hidden="true"></span>สี่เหลี่ยมข้าวหลามตัด</button>
-                <button type="button" draggable="true" data-free-tool="arrow" aria-pressed="false"><span class="free-tool-sample" aria-hidden="true">➜</span>ลูกศร</button>
-                <button type="button" draggable="true" data-free-tool="image" aria-pressed="false" title="กล่องรูปภาพ (I)"><span class="free-tool-sample free-sample-image" aria-hidden="true">▧</span>กล่องรูปภาพ</button>
-                <button type="button" draggable="true" data-free-tool="text" aria-pressed="false" title="กล่องข้อความ (T)"><span class="free-tool-sample free-sample-text" aria-hidden="true">Aa</span>กล่องข้อความ</button>
-              </div>
-              <div id="freeProperties"></div>
+                <div id="freeProperties"></div>
               </details>
             </div>
           </aside>

@@ -61,8 +61,6 @@
   let selectedFreeBox = null;
   const freeMulti = new Set();
   let freeGesture = null;
-  let freeDrawKind = null;
-  let freeDraw = null;
   let freeMarquee = null;
   let freeUpload = null;
   let imageMove = null;
@@ -157,143 +155,6 @@
     contentSplitImageLeft:'รูปซ้าย ครึ่งเขียว', contentSplitImageRight:'รูปขวา ครึ่งเขียว',
     contentPortraitQuote:'รูปคู่คำพูด', contentModal:'ปุ่ม Popup', contentSpeakers:'คำพูดหลายคน'
   };
-  const cmsLayouts = {
-    body:{label:'เนื้อหาปกติ',columns:['col-md-10 col-xl-8 col-xxl-6']},
-    wide:{label:'เนื้อหากว้าง',columns:['col-md-12 col-xl-10 col-xxl-8']},
-    two:{label:'2 คอลัมน์',columns:['col-md-6','col-md-6']},
-    three:{label:'3 คอลัมน์',columns:Array(3).fill('col-md-4')},
-    four:{label:'4 คอลัมน์',columns:Array(4).fill('col-md-3')},
-    left:{label:'ซ้ายแคบ ขวากว้าง',columns:['col-lg-5','col-lg-7']},
-    right:{label:'ซ้ายกว้าง ขวาแคบ',columns:['col-lg-7','col-lg-5']}
-  };
-  const cmsBackgrounds = {
-    plain:{label:'ปกติ',className:''},
-    grey:{label:'เทาอ่อน',className:'container-fluid px-0 my-5 bg-light-grey'},
-    green:{label:'เขียว',className:'bg-green-gradient-vertical mb-md-6 mb-5 pb-md-6 pb-5 text-white'}
-  };
-  const cmsInlineTools = ['contentHeading','contentText','contentQuoteImage','contentBlockquote','subtitle','audio'];
-  let cmsColumnSelection;
-
-  function renderCmsComposer() {
-    const tools = (ids,key) => ids.map(id => {
-      const block = legacyBlockMap.get(id);
-      if (!block) return '';
-      return `<button type="button" class="legacy-tool-card" draggable="true" data-${key}="${id}">${block.group === 'content' ? toolPreviewMarkup(id) : legacyMiniMarkup(block.mini)}<b>${escapeHtml(shelfLabels[id] || block.name)}</b></button>`;
-    }).join('');
-    const layouts = Object.entries(cmsLayouts).map(([key,{label,columns}]) =>
-      `<button type="button" class="legacy-tool-card" draggable="true" data-cms-add-layout="${key}"><span class="cms-layout-mini cms-mini-${key}" aria-hidden="true">${columns.map(() => '<i></i>').join('')}</span><b>${label}</b></button>`
-    ).join('');
-    $('#cmsComposer').innerHTML = `
-      <div id="cmsSectionControls" class="cms-section-controls" hidden></div>
-      <section class="tool-category"><h3 class="tool-category-title">เพิ่มโครงหน้า</h3><div class="insert-grid cms-layout-grid">${layouts}</div></section>
-      <section class="tool-category"><h3 class="tool-category-title">เพิ่มในคอลัมน์</h3><div class="insert-grid">${tools(cmsInlineTools,'cms-add-content')}</div></section>
-      <section class="tool-category"><h3 class="tool-category-title">เพิ่มเต็มส่วน</h3><div class="insert-grid">${tools(['highlightImage','highlightGreenText','highlightGreenEmpty','contentSplitImageLeft','contentSplitImageRight','contentSplitQuoteLeft','contentSplitQuoteRight'],'cms-add-section')}</div></section>`;
-  }
-
-  function cmsSection() {
-    const item = elements.find(element => element.id === selectedId && element.cmsLayout);
-    if (!item) return {};
-    const block = $(`.board-section[data-id="${CSS.escape(item.id)}"]`,artboard);
-    const root = block?.querySelector('[data-source-render]');
-    const columns = root ? $$('[data-cms-column]',root) : [];
-    const index = cmsColumnSelection?.id === item.id ? Math.min(cmsColumnSelection.index,columns.length-1) : 0;
-    return {item,block,root,columns,index};
-  }
-
-  function renderCmsControls() {
-    const controls = $('#cmsSectionControls');
-    if (!controls) return;
-    const {item,columns,index} = cmsSection();
-    $('[data-cms-active]',artboard)?.removeAttribute('data-cms-active');
-    const freeShelfOpen = !$('#freeShelf').hidden;
-    if (freeShelfOpen) columns?.[index]?.setAttribute('data-cms-active','');
-    const graphics = $('#graphicTools');
-    const showGraphics = elements.some(element => element.id === selectedId && element.type === 'freeLayout');
-    if (showGraphics && graphics.hidden) graphics.open = true;
-    if (!showGraphics && !graphics.hidden) setFreeDrawTool(null);
-    graphics.hidden = !showGraphics;
-    controls.hidden = !item;
-    if (!item || !columns.length || !freeShelfOpen) return;
-    const choices = (options,value) => Object.entries(options).map(([key,option]) =>
-      `<option value="${key}"${String(value) === key ? ' selected' : ''}>${option.label}</option>`).join('');
-    const audios = $$('audio',columns[index]);
-    controls.innerHTML = `
-      <label>คอลัมน์ที่จะเพิ่ม<select data-cms-target>${choices(columns.map((_,i) => ({label:`คอลัมน์ ${i+1}`})),index)}</select></label>
-      <label>โครงที่เลือก<select data-cms-layout>${choices(cmsLayouts,item.cmsLayout)}</select></label>
-      <label>พื้นหลัง<select data-cms-background>${choices(cmsBackgrounds,item.cmsBackground)}</select></label>
-      ${audios.map((audio,i) => `<label>พาธเสียง MP4${audios.length>1 ? ' '+(i+1) : ''}<input type="text" data-cms-audio="${i}" value="${escapeHtml((audio.getAttribute('src') || '').replace('https://www.bangchak.co.th/','/'))}"></label>`).join('')}`;
-  }
-
-  function makeCmsLayout(key) {
-    const layout = cmsLayouts[key];
-    const columns = layout.columns.map(className => `<div class="${className}" data-cms-column></div>`).join('');
-    const markup = `<div data-cms-surface><div class="container"><div class="row justify-content-center" data-cms-row>${columns}</div></div></div>`;
-    return {cmsLayout:key,cmsBackground:'plain',title:layout.label,sourceKind:'composite',sourcePath:[],visualTemplate:true,markup};
-  }
-
-  function addCmsContent(type,insertAt) {
-    const definition = nestedTool(`legacy:${type}`);
-    if (!definition) return;
-    const {item,block,root,columns,index} = cmsSection();
-    const zone = columns?.[index];
-    if (zone && insertAt === undefined) {
-      const rect = zone.getBoundingClientRect();
-      insertNestedTool({item,block,root,column:zone,zone,x:rect.left+rect.width/2,y:rect.bottom+1},definition);
-      return;
-    }
-    const layout = makeElement('sourcePage',makeCmsLayout('body'));
-    const snapshot = snapshotNestedSource(layout);
-    const tool = makeElement('legacy',definition);
-    const wrapper = makeNestedWrapper(tool,snapshot);
-    $('[data-cms-column]',snapshot.root).append(wrapper);
-    insertBlock('sourcePage',insertAt,sourceBlockFromSnapshot(layout,snapshot,layout.title));
-    focusNewText($(`[data-studio-nest="${tool.id}"] [contenteditable="true"]`,artboard));
-  }
-
-  function updateCmsSection(target) {
-    const {item,root,columns,index} = cmsSection();
-    if (!item || !columns.length) return;
-    if (target.hasAttribute('data-cms-target')) {
-      cmsColumnSelection = {id:item.id,index:Number(target.value)};
-      renderCmsControls();
-      $('[data-cms-target]').focus();
-      return;
-    }
-    const snapshot = snapshotNestedSource(item,root);
-    const updated = {...item};
-    if (target.hasAttribute('data-cms-audio')) {
-      const path = target.value.trim();
-      if (path && (!/^(?:https?:\/\/|\/(?!\/))/i.test(path) || /[\u0000-\u001f]/.test(path))) {
-        showToast('ใส่พาธที่ขึ้นต้นด้วย / หรือ URL ของไฟล์เสียง');
-        target.value = $$('audio',columns[index])[Number(target.dataset.cmsAudio)].getAttribute('src') || '';
-        return;
-      }
-      $$('audio', $$('[data-cms-column]',snapshot.root)[index])[Number(target.dataset.cmsAudio)].setAttribute('src',path || '#');
-    } else if (target.hasAttribute('data-cms-layout')) {
-      const layout = cmsLayouts[target.value];
-      const cells = $$('[data-cms-column]',snapshot.root);
-      const row = $('[data-cms-row]',snapshot.root);
-      const count = layout.columns.length;
-      for (const extra of cells.slice(count)) {
-        cells[count-1].append(...extra.childNodes);
-        extra.remove();
-      }
-      layout.columns.forEach((className,i) => {
-        const cell = cells[i] || row.appendChild(document.createElement('div'));
-        cell.className = className;
-        cell.setAttribute('data-cms-column','');
-      });
-      updated.cmsLayout = target.value;
-      updated.title = layout.label;
-    } else if (target.hasAttribute('data-cms-background')) {
-      $('[data-cms-surface]',snapshot.root).className = cmsBackgrounds[target.value].className;
-      updated.cmsBackground = target.value;
-    } else return;
-    const replacement = sourceBlockFromSnapshot(updated,snapshot,updated.title);
-    setElements(elements.map(element => element.id === item.id ? replacement : element),item.id);
-    const control = [...target.attributes].find(attr => attr.name.startsWith('data-cms-'));
-    if (control && !target.hasAttribute('data-cms-audio')) $(`[${control.name}]`,$('#cmsSectionControls'))?.focus();
-  }
   function legacyHasImage(element) { return element?.type === 'legacy' && legacyImageTypes.has(element.legacyType); }
   function legacyDefaultWidth(type) {
     return ({highlightImage:100,highlightGreenText:82,highlightGreenEmpty:82,contentQuoteImage:62,contentSplitQuoteRight:100,contentSplitQuoteLeft:100,contentSplitImageLeft:100,contentSplitImageRight:100,contentPortraitQuote:100,contentModal:72}[type] || 100);
@@ -524,7 +385,6 @@
     copy.querySelectorAll('[data-template-preview-only]').forEach(node=>node.remove());
     copy.querySelectorAll('[data-source-text-selected]').forEach(node=>node.removeAttribute('data-source-text-selected'));
     copy.querySelectorAll('[data-nested-drop]').forEach(node=>node.removeAttribute('data-nested-drop'));
-    $('[data-cms-active]',copy)?.removeAttribute('data-cms-active');
     copy.classList.remove('nested-drop-root');
     copy.querySelectorAll('[data-source-edit]').forEach(node=>node.removeAttribute('spellcheck'));
     copy.querySelectorAll('.source-image-frame').forEach(frame => {
@@ -789,11 +649,9 @@
   let editorDocumentVersion = 0;
   function enterEditor(title, blocks) {
     editorDocumentVersion += 1;
-    cmsColumnSelection = null;
     activeTextField = null;
     activeImage = null;
     selectOnlyFreeBox(null);
-    freeDrawKind = null;
     sourceTextSelection = null;
     sourceImageSelection = null;
     nextId = Math.max(1,...blocks.map(block => (Number(String(block.id).split('-').pop()) || 0) + 1));
@@ -814,7 +672,6 @@
     showMode('editor');
     setActiveMode('create');
     renderAll();
-    setFreeDrawTool(null);
     fitCanvasToView();
     window.scrollTo(0,0);
   }
@@ -825,7 +682,7 @@
     const legacy = element.type === 'legacy' ? ' data-legacy-type="'+escapeHtml(element.legacyType)+'"' : '';
     const name = element.type === 'legacy' ? (shelfLabels[element.legacyType] || legacyElementName(element)) :
       element.type === 'sourcePage' ? (element.title || 'องค์ประกอบจากเทมเพลต') :
-      element.type === 'freeLayout' ? 'พื้นที่ออกแบบอิสระ' :
+      element.type === 'freeLayout' ? 'งานกราฟิกจากร่างเดิม' :
       element.type === 'image' ? imageStyleName(element.imageStyle) : titleFor(element.type);
     return `<div class="canvas-block board-section${sourceClass}${selected}" data-id="${element.id}"${legacy} draggable="true">
       <div class="board-section-header" tabindex="0"><b>${escapeHtml(name)}</b><button class="canvas-remove-block" data-canvas-remove="${element.id}" type="button" title="ลบ ${escapeHtml(name)}" aria-label="ลบ ${escapeHtml(name)}">×</button></div>
@@ -957,7 +814,7 @@
   }
 
   function renderFreeLayout(layout) {
-    return `<div class="free-stage${freeDrawKind?' free-stage-draw':''}${selectedId===layout.id && editableFreeSelection(layout).length>1?' free-multiple':''}" data-free-stage style="height:${freeStageHeight(layout)}px">${layout.boxes.filter(box => !box.hidden).map(box => {
+    return `<div class="free-stage${selectedId===layout.id && editableFreeSelection(layout).length>1?' free-multiple':''}" data-free-stage style="height:${freeStageHeight(layout)}px">${layout.boxes.filter(box => !box.hidden).map(box => {
       const selected = selectedId === layout.id && isFreeSelected(box.id);
       const info = freeTools[box.kind];
       const locked = Boolean(box.locked);
@@ -1019,6 +876,9 @@
   function renderFreeProperties() {
     const {layout,box} = currentFreeBox();
     const root = $('#freeProperties');
+    const graphics = $('#graphicTools');
+    graphics.hidden = !layout;
+    if (!layout) graphics.open = false;
     if (!layout) { root.innerHTML = ''; return; }
     const selection = editableFreeSelection(layout);
     const layers = layout.boxes.length ? `<section class="free-properties free-layers"><h3>เลเยอร์</h3>
@@ -1059,68 +919,6 @@
       <div class="free-property-actions"><button type="button" data-free-order="back">ส่งไปหลัง</button><button type="button" data-free-order="front">นำมาหน้า</button></div>${arrangements}`}</section>${layers}`;
   }
 
-  function switchShelf(free) {
-    for (const [tab,panel,active] of [['freeTab','freeShelf',free],['componentsTab','componentsShelf',!free]]) {
-      const button = $('#'+tab);
-      button.setAttribute('aria-selected',String(active));
-      button.tabIndex = active ? 0 : -1;
-      $('#'+panel).hidden = !active;
-    }
-    if (free) renderFreeProperties();
-    else setFreeDrawTool(null);
-    renderCmsControls();
-  }
-
-  function setFreeDrawTool(kind) {
-    freeDrawKind = Object.hasOwn(freeTools,kind) ? kind : null;
-    $('[data-free-select-tool]').setAttribute('aria-pressed',String(!freeDrawKind));
-    $$('[data-free-tool]').forEach(button => button.setAttribute('aria-pressed',String(button.dataset.freeTool === freeDrawKind)));
-    if (freeDrawKind && !currentFreeBox().layout) {
-      selectOnlyFreeBox(null);
-      insertBlock('freeLayout');
-    }
-    const stage = currentFreeBox().layout && $(`[data-id="${CSS.escape(selectedId)}"] [data-free-stage]`,artboard);
-    $$('[data-free-stage]',artboard).forEach(canvas => canvas.classList.toggle('free-stage-draw',Boolean(freeDrawKind)));
-    if (freeDrawKind && stage) stage.scrollIntoView({block:'nearest'});
-  }
-
-  function addFreeBox(kind,event) {
-    const tool = freeTools[kind];
-    if (!tool) return;
-    const surface = event?.target.closest('[data-free-stage]');
-    const fromDrop = surface && freeSelection(surface).layout;
-    const active = !event && elements.find(item => item.id === selectedId && item.type === 'freeLayout');
-    const original = fromDrop || active;
-    const next = clone(elements);
-    let layout = original && next.find(item => item.id === original.id);
-    if (!layout) {
-      layout = makeElement('freeLayout');
-      const placement = event ? boardDropPlacement(event,event.target.closest('.board-section[data-id]')) : {target:null,after:true};
-      const index = next.findIndex(item => item.id === (event ? placement.target?.dataset.id : selectedId));
-      const row = photoRowAt(next,index);
-      next.splice(index<0 ? next.length : placement.after ? row.end : row.start,0,layout);
-    }
-    const box = {id:uid(),kind,...tool,radius:0};
-    if (event) {
-      const bounds = (surface || artboard).getBoundingClientRect();
-      const center = (event.clientX-bounds.left)/zoom;
-      box.x = Math.abs(center-ARTBOARD_WIDTH/2)<10 ? (ARTBOARD_WIDTH-box.width)/2 :
-        bound(center-box.width/2,0,ARTBOARD_WIDTH-box.width);
-      box.y = surface ? bound((event.clientY-bounds.top)/zoom-box.height/2,0,freeStageHeight(layout)-box.height) : 36;
-    } else {
-      const prev = layout.boxes.at(-1);
-      box.x = prev ? bound(prev.x+24,0,ARTBOARD_WIDTH-box.width) : (ARTBOARD_WIDTH-box.width)/2;
-      box.y = prev ? bound(prev.y+24,0,freeStageHeight(layout)-box.height) : 44;
-    }
-    layout.boxes.push(box);
-    selectOnlyFreeBox(box.id);
-    activeImage = null;
-    activeTextField = null;
-    setElements(next,layout.id);
-    switchShelf(true);
-    setFreeDrawTool(null);
-  }
-
   function changeFreeBox(layout,box,update) {
     const next = clone(elements);
     const stage = next.find(item => item.id === layout.id);
@@ -1151,7 +949,7 @@
     host?.querySelector('[data-free-stage]')?.classList.toggle('free-multiple',editableFreeSelection(layout).length > 1);
     if (host) $$('[data-free-box]',host).forEach(node => node.classList.toggle('selected',isFreeSelected(node.dataset.freeBox)));
     updateBoardTextTools();
-    switchShelf(true);
+    renderFreeProperties();
   }
 
   function startFreeMarquee(event,surface,layout) {
@@ -1202,87 +1000,6 @@
     if (!text) return;
     text.setAttribute('contenteditable','plaintext-only');
     text.focus();
-  }
-
-  function startFreeDraw(event,stage) {
-    const {layout} = freeSelection(stage);
-    if (!layout) return;
-    event.preventDefault();
-    const bounds = stage.getBoundingClientRect();
-    const draft = document.createElement('div');
-    draft.className = `free-draw-preview is-${freeDrawKind}`;
-    stage.append(draft);
-    freeDraw = {layout,stage,bounds,draft,kind:freeDrawKind,pointer:event.pointerId,
-      x:bound((event.clientX-bounds.left)/zoom,0,ARTBOARD_WIDTH),
-      y:bound((event.clientY-bounds.top)/zoom,0,bounds.height/zoom)};
-    stage.setPointerCapture?.(event.pointerId);
-  }
-
-  function moveFreeDraw(event) {
-    const s = freeDraw;
-    if (event.pointerId !== s.pointer) return;
-    event.preventDefault();
-    const stageHeight = s.bounds.height/zoom;
-    const rawX = bound((event.clientX-s.bounds.left)/zoom,0,ARTBOARD_WIDTH);
-    const rawY = bound((event.clientY-s.bounds.top)/zoom,0,stageHeight);
-    if (!s.moved && Math.hypot(rawX-s.x,rawY-s.y)*zoom<5) return;
-    s.moved = true;
-    const snap = (value,limit) => [0,limit/2,limit].find(edge => Math.abs(edge-value)*zoom<8) ?? value;
-    let x = snap(rawX,ARTBOARD_WIDTH), y = snap(rawY,stageHeight);
-    if (event.shiftKey && ['rect','ellipse'].includes(s.kind)) {
-      const signX = Math.sign(x-s.x) || 1, signY = Math.sign(y-s.y) || 1;
-      const size = Math.min(Math.max(Math.abs(x-s.x),Math.abs(y-s.y)),
-        signX < 0 ? s.x : ARTBOARD_WIDTH-s.x,signY < 0 ? s.y : stageHeight-s.y);
-      x = s.x+signX*size;
-      y = s.y+signY*size;
-    }
-    const width = Math.min(ARTBOARD_WIDTH,Math.max(freeMinSize,Math.abs(x-s.x)));
-    const height = Math.min(stageHeight,Math.max(freeMinSize,Math.abs(y-s.y)));
-    const flat = s.kind === 'line' && Math.abs(y-s.y)*zoom < 5;
-    const vertical = s.kind === 'line' && Math.abs(x-s.x)*zoom < 5 && !flat;
-    s.geometry = {
-      x:bound(Math.min(s.x,x)-(vertical?width/2:0),0,ARTBOARD_WIDTH-width),
-      y:bound(Math.min(s.y,y)-(flat?height/2:0),0,stageHeight-height),
-      width,height,flat,vertical,invert:(x-s.x)*(y-s.y)<0
-    };
-    const g = s.geometry;
-    s.draft.style.cssText = `left:${g.x}px;top:${g.y}px;width:${g.width}px;height:${g.height}px`;
-    if (s.kind === 'line') {
-      const [x1,y1,x2,y2] = freeLineEnds(g);
-      s.draft.innerHTML = `<svg width="100%" height="100%"><line x1="${100*x1}%" y1="${100*y1}%" x2="${100*x2}%" y2="${100*y2}%"/></svg>`;
-    }
-    imageGuides.replaceChildren();
-    if ([0,ARTBOARD_WIDTH/2,ARTBOARD_WIDTH].includes(x)) {
-      paintImageGuide('x',s.bounds.left+x*zoom,x===0?'ซ้าย':x===ARTBOARD_WIDTH?'ขวา':'กึ่งกลาง',s.bounds);
-    }
-    if ([0,stageHeight/2,stageHeight].includes(y)) {
-      paintImageGuide('y',s.bounds.top+y*zoom,y===0?'บน':y===stageHeight?'ล่าง':'กึ่งกลาง',s.bounds);
-    }
-  }
-
-  function finishFreeDraw(event) {
-    const s = freeDraw;
-    if (s.pointer !== event.pointerId) return;
-    freeDraw = null;
-    s.draft.remove();
-    imageGuides.replaceChildren();
-    if (event.type === 'pointercancel') return;
-    const next = clone(elements);
-    const layout = next.find(item => item.id === s.layout.id);
-    if (!layout) return;
-    const tool = freeTools[s.kind];
-    const geometry = s.geometry || {
-      x:bound(s.x,0,ARTBOARD_WIDTH-tool.width),
-      y:bound(s.y,0,s.bounds.height/zoom-tool.height)
-    };
-    const box = {id:uid(),kind:s.kind,...tool,radius:0,...geometry};
-    layout.boxes.push(box);
-    selectOnlyFreeBox(box.id);
-    activeImage = activeTextField = null;
-    suppressImageClick = true;
-    setTimeout(() => { suppressImageClick = false; },0);
-    setFreeDrawTool(null);
-    setElements(next,layout.id);
   }
 
   function duplicateFreeBox() {
@@ -1342,7 +1059,6 @@
 
   function startFreeGesture(event) {
     const surface = event.target.closest('[data-free-stage]');
-    if (event.button === 0 && surface && freeDrawKind) { startFreeDraw(event,surface); return; }
     if (event.button !== 0 || event.target.closest('button,[contenteditable]')) return;
     const {layout,box,tile} = freeSelection(event.target);
     if (!box) {
@@ -1365,7 +1081,6 @@
   }
 
   function moveFreeGesture(event) {
-    if (freeDraw) { moveFreeDraw(event); return; }
     if (freeMarquee) { moveFreeMarquee(event); return; }
     const s = freeGesture;
     if (!s || s.pointer !== event.pointerId) return;
@@ -1411,7 +1126,6 @@
   }
 
   function finishFreeGesture(event) {
-    if (freeDraw) { finishFreeDraw(event); return; }
     if (freeMarquee) { finishFreeMarquee(event); return; }
     const s = freeGesture;
     if (!s || s.pointer !== event.pointerId) return;
@@ -1512,7 +1226,7 @@
       const content = freeVectorMarkup(box,`free-${layout.id}-${box.id}`);
       return `<g opacity="${freeOpacity(box)}"${box.rotation?` transform="rotate(${box.rotation} ${box.x+box.width/2} ${box.y+box.height/2})"`:''}>${content}</g>`;
     });
-    return `<svg xmlns="http://www.w3.org/2000/svg" width="100%" viewBox="0 0 ${ARTBOARD_WIDTH} ${height}" role="img"><title>พื้นที่ออกแบบอิสระ</title>\n<rect width="${ARTBOARD_WIDTH}" height="${height}" fill="#ffffff"/>\n${parts.join('\n')}\n</svg>`;
+    return `<svg xmlns="http://www.w3.org/2000/svg" width="100%" viewBox="0 0 ${ARTBOARD_WIDTH} ${height}" role="img"><title>งานกราฟิกจากร่างเดิม</title>\n<rect width="${ARTBOARD_WIDTH}" height="${height}" fill="#ffffff"/>\n${parts.join('\n')}\n</svg>`;
   }
 
   const freeWebpName = layout => `reflection-${layout.id}.webp`;
@@ -1634,7 +1348,6 @@
     const available=viewport.clientWidth-parseFloat(viewportStyle.paddingLeft||0)-parseFloat(viewportStyle.paddingRight||0);
     viewport.classList.toggle('canvas-fit',ARTBOARD_WIDTH*zoom<=available+1);
     updateBoardTextTools();
-    renderCmsControls();
   }
 
   function renderLayers() {
@@ -1801,7 +1514,7 @@
   }
 
   function dropPhotoKind(key) {
-    if (/^(?:legacy|cms-content):(?:contentQuoteImage|highlightImage)$/.test(key || '')) return {type:'legacy',legacyType:key.split(':')[1]};
+    if (/^legacy:(?:contentQuoteImage|highlightImage)$/.test(key || '')) return {type:'legacy',legacyType:key.split(':')[1]};
     const style = key?.match(/^(?:insert:)?image(?:\|(normal|highlight))?$/);
     return style ? {type:'image',...imageInsertOptions(style[1])} : null;
   }
@@ -1853,13 +1566,13 @@
     if (selectedId === id) {
       renderLayers();
       renderInspector();
-      renderCmsControls();
       return;
     }
     selectedId = id;
     renderArtboard();
     renderLayers();
     renderInspector();
+    renderFreeProperties();
   }
 
   function moveElement(sourceId, targetId, after = false) {
@@ -2452,7 +2165,7 @@
   function nestedTool(key) {
     const template = key?.match(/^template-tool:(\w+)$/);
     if (template) return templateToolRecipes.has(template[1]) ? {recipe:templateToolRecipes.get(template[1])} : null;
-    const legacy = key?.match(/^(?:legacy|cms-content):(\w+)$/);
+    const legacy = key?.match(/^legacy:(\w+)$/);
     if (legacy) return legacyBlockMap.has(legacy[1]) ? {type:'legacy',...legacyBlockDefaults(legacy[1])} : null;
     const free = key?.match(/^(?:insert:)?(heading|text|image|quote|split|divider|banner|button|columns|spacer)(?:\|(normal|highlight|green|greenText))?$/);
     return free ? {type:free[1],...imageInsertOptions(free[2])} : null;
@@ -3694,44 +3407,8 @@
   $('#zoomOut').addEventListener('click',() => {zoom=Math.max(.55,zoom-.1);renderArtboard()});
   $('#fitCanvas').addEventListener('click',fitCanvasToView);
 
-  $('#componentsTab').addEventListener('click',() => switchShelf(false));
-  $('#freeTab').addEventListener('click',() => switchShelf(true));
-  $('#cmsComposer').addEventListener('click',event => {
-    const card = event.target.closest('button');
-    if (!card) return;
-    const {cmsAddLayout,cmsAddContent,cmsAddSection} = card.dataset;
-    if (cmsAddLayout) insertBlock('sourcePage',undefined,makeCmsLayout(cmsAddLayout));
-    else if (cmsAddContent) addCmsContent(cmsAddContent);
-    else if (cmsAddSection) addLegacyBlock(cmsAddSection);
-  });
-  $('#cmsComposer').addEventListener('dragstart',event => {
-    const card = event.target.closest('button');
-    if (!card) return;
-    const {cmsAddLayout,cmsAddContent,cmsAddSection} = card.dataset;
-    draggedType = cmsAddLayout ? `cms-layout:${cmsAddLayout}` : cmsAddSection ? `cms-section:${cmsAddSection}` : `cms-content:${cmsAddContent}`;
-    event.dataTransfer.effectAllowed = 'copy';
-    event.dataTransfer.setData('text/plain',draggedType);
-  });
-  $('#cmsComposer').addEventListener('change',event => updateCmsSection(event.target));
-  $('.shelf-tabs').addEventListener('keydown',event => {
-    if (!['ArrowLeft','ArrowRight','Home','End'].includes(event.key)) return;
-    event.preventDefault();
-    const free = event.key === 'End' || event.key !== 'Home' && event.target.id === 'componentsTab';
-    switchShelf(free);
-    $(free ? '#freeTab' : '#componentsTab').focus();
-  });
-  $$('[data-free-tool]').forEach(button => {
-    button.addEventListener('click',() => setFreeDrawTool(button.dataset.freeTool));
-    button.addEventListener('dragstart',event => {
-      setFreeDrawTool(null);
-      draggedType = `free:${button.dataset.freeTool}`;
-      event.dataTransfer.effectAllowed = 'copy';
-      event.dataTransfer.setData('text/plain',draggedType);
-    });
-  });
-  $('[data-free-select-tool]').addEventListener('click',() => setFreeDrawTool(null));
   document.addEventListener('keydown',event => {
-    if (editorView.hidden || $('#freeShelf').hidden || exportDialog.open || boardSettings.open ||
+    if (editorView.hidden || exportDialog.open || boardSettings.open ||
       event.target.closest?.('input,textarea,select,[contenteditable]')) return;
     const key = event.key.toLowerCase();
     const {layout} = currentFreeBox();
@@ -3763,16 +3440,6 @@
       }
       return;
     }
-    const shortcuts = {r:'rect',o:'ellipse',l:'line',i:'image',t:'text',v:null,escape:null};
-    if (!Object.hasOwn(shortcuts,key)) return;
-    event.preventDefault();
-    if (key === 'escape' && freeDraw) {
-      freeDraw.draft.remove();
-      if (freeDraw.stage.hasPointerCapture?.(freeDraw.pointer)) freeDraw.stage.releasePointerCapture(freeDraw.pointer);
-      freeDraw = null;
-      imageGuides.replaceChildren();
-    }
-    setFreeDrawTool(shortcuts[key]);
   });
   $('#freeProperties').addEventListener('change',event => {
     const key = event.target.dataset.freeProp;
@@ -3804,7 +3471,6 @@
       const {layout} = currentFreeBox();
       const box = layout?.boxes.find(item => item.id === layer);
       if (box) {
-        setFreeDrawTool(null);
         selectFreeBox(layout,box,tile,event.shiftKey);
         tile?.scrollIntoView({block:'nearest'});
         $(`[data-free-layer="${CSS.escape(layer)}"]`,$('#freeProperties'))?.focus({preventScroll:true});
@@ -3905,12 +3571,6 @@
     }
     const emptyAction=event.target.closest('[data-empty-add]');
     if(emptyAction) {event.preventDefault();addLegacyBlock(emptyAction.dataset.emptyAdd);return;}
-    const cmsColumn = event.target.closest('[data-cms-column]');
-    if (cmsColumn) {
-      const columns = $$('[data-cms-column]',cmsColumn.closest('[data-source-render]'));
-      cmsColumnSelection = {id:cmsColumn.closest('[data-id]').dataset.id,index:columns.indexOf(cmsColumn)};
-      renderCmsControls();
-    }
     if (event.target.closest('.button-block a,.source-page-render a')) event.preventDefault();
     if (event.target.closest('[contenteditable="true"],audio,video')) return;
     if (event.target.closest('[data-resize-handle]')) return;
@@ -4029,9 +3689,7 @@
       block.classList.add('selected');
       renderLayers();
       renderInspector();
-      const column = editable.closest('[data-cms-column]');
-      if (column) cmsColumnSelection = {id:selectedId,index:$$('[data-cms-column]',block).indexOf(column)};
-      renderCmsControls();
+      renderFreeProperties();
     }
     editBaseline = clone(elements);
   });
@@ -4048,7 +3706,7 @@
   });
   document.addEventListener('pointerup',() => { nestedDragGrip = null; });
   artboard.addEventListener('dragstart',event => {
-    if (imageMove || freeGesture || freeDraw || freeMarquee || event.target.closest('[data-free-box]')) { event.preventDefault(); return; }
+    if (imageMove || freeGesture || freeMarquee || event.target.closest('[data-free-box]')) { event.preventDefault(); return; }
     if (event.target.closest('[data-resize-handle],[data-canvas-remove],[data-remove-nested],[contenteditable="true"]')) {event.preventDefault();return}
     const bar = event.target.closest('.nested-tool-bar') || nestedDragGrip?.closest('.nested-tool-bar');
     const block = (bar || event.target).closest('[data-id]');
@@ -4096,24 +3754,6 @@
     event.dataTransfer.dropEffect = draggedType ? 'copy' : 'move';
     clearBlockDropHint();
     const target = event.target.closest('.canvas-block[data-id]');
-    if (/^cms-(?:layout|section):/.test(draggedType || '')) {
-      const placement = boardDropPlacement(event,target);
-      showBlockDropGuide(placement.target,placement.after);
-      return;
-    }
-    if (draggedType?.startsWith('free:')) {
-      const stage = event.target.closest('[data-free-stage]');
-      if (stage) {
-        const rect = stage.getBoundingClientRect();
-        const center = (rect.left+rect.right)/2;
-        if (Math.abs(event.clientX-center)<10) paintImageGuide('x',center,'กึ่งกลาง',rect);
-        paintImageGuide('y',event.clientY,'วางกล่อง',rect);
-      } else {
-        const placement = boardDropPlacement(event,target);
-        showBlockDropGuide(placement.target,placement.after);
-      }
-      return;
-    }
     const photo = photoDrop(event,draggedType,draggedId);
     if (photo && target) {
       blockDropTarget = target;
@@ -4173,21 +3813,6 @@
       return;
     }
     const source = event.dataTransfer.getData('text/plain') || draggedId;
-    const cmsLayout = source?.match(/^cms-layout:(\w+)$/);
-    if (cmsLayout && Object.hasOwn(cmsLayouts,cmsLayout[1])) {
-      insertBlock('sourcePage',insertAt,makeCmsLayout(cmsLayout[1]));
-      return;
-    }
-    const cmsSection = source?.match(/^cms-section:(\w+)$/);
-    if (cmsSection) {
-      addLegacyBlock(cmsSection[1],insertAt);
-      return;
-    }
-    const freeKind = source?.startsWith('free:') ? source.slice(5) : null;
-    if (Object.hasOwn(freeTools,freeKind)) {
-      addFreeBox(freeKind,event);
-      return;
-    }
     const nested = nestedDropPoint(event);
     if (draggedNested) {
       moveNestedTool(nested,insertAt,nested && nestedPhotoDrop(event,source,draggedId));
@@ -4198,16 +3823,9 @@
     if (photo) { joinPhotoRow(photo); return; }
     const definition = nestedTool(source);
     if (nested && nested.item.id !== draggedId && (definition || draggedId)) {
-      const cell = nested.zone.closest('[data-cms-column]');
-      if (cell) cmsColumnSelection = {id:nested.item.id,index:$$('[data-cms-column]',nested.block).indexOf(cell)};
       insertNestedTool(nested,definition,draggedId,nestedPhotoDrop(event,source,draggedId));
       draggedType = null;
       draggedId = null;
-      return;
-    }
-    const cmsContent = source?.match(/^cms-content:(\w+)$/);
-    if (cmsContent) {
-      addCmsContent(cmsContent[1],insertAt);
       return;
     }
     const templateTool = source?.match(/^template-tool:([A-Za-z0-9]+)$/);
@@ -4373,7 +3991,6 @@
   });
 
   renderLegacyTools();
-  renderCmsComposer();
   decorateIndependentTools();
   renderGallery();
 })();
