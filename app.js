@@ -49,24 +49,24 @@ function makeHighlightRow(item = {}) {
 }
 
 function makeGreenHighlight(withText, item = {}) {
-  const imageSection = `<div class="bg-split-news-big-image">\n    <div class="container">\n        <div class="row justify-content-center">\n            <div class="col-xl-10 col-xxl-8 mb-5">\n                <img src="${legacyImagePath(item.src, LEGACY_HIGHLIGHT_IMAGE)}" class="w-100">\n            </div>\n        </div>\n    </div>\n</div>`;
+  const imageSection = `<div class="bg-split-news-big-image${withText ? ' pt-5' : ''}">\n    <div class="container">\n        <div class="row justify-content-center">\n            <div class="${withText ? 'col-md-12 ' : ''}col-xl-10 col-xxl-8">\n                <img src="${legacyImagePath(item.src, LEGACY_HIGHLIGHT_IMAGE)}" class="w-100">\n            </div>\n        </div>\n    </div>\n</div>`;
   const textSection = withText
-    ? `<div class="bg-green-gradient-vertical mb-md-6 mb-5 pb-md-6 pb-5">\n    <div class="container">\n        <div class="row justify-content-center">\n            <div class="col-md-10 col-xl-8 col-xxl-6">\n                <p class="text-white">${legacyText(item.caption || '')}</p>\n            </div>\n        </div>\n    </div>\n</div>`
+    ? `<div class="bg-green-gradient-vertical py-5 py-md-6 text-white mb-5">\n    <div class="container">\n        <div class="row justify-content-center">\n            <div class="col-md-10 col-xl-8 col-xxl-6">\n                <p>${legacyText(item.caption || '')}</p>\n            </div>\n        </div>\n    </div>\n</div>`
     : `<div class="bg-green-gradient-vertical mb-md-6 mb-5 pb-md-6 pb-5"></div>`;
   return `${imageSection}\n\n${textSection}`;
 }
 
 function makeQuoteImage(number, spacing = 'my-5', source = '') {
-  return `<figure class="text-center ${spacing}"><img class="img-fluid" src="${legacyImagePath(source, `${LEGACY_IMAGE_ROOT}quote-${number}.webp`)}"></figure>`;
+  return `<figure class="text-center${spacing ? ' ' + spacing : ''}"><img class="img-fluid" src="${legacyImagePath(source, `${LEGACY_IMAGE_ROOT}quote-${number}.webp`)}"></figure>`;
 }
 
 function makeQuoteRow(images) {
   if (!images.length) return '';
   const columnClass = images.length === 1 ? 'col-md-12' : images.length === 2 ? 'col-md-6' : images.length === 3 ? 'col-md-4' : 'col-md-3';
   const columns = images.map((item) => `    <div class="${columnClass}">
-${makeQuoteItem(item)}
+${makeQuoteItem(item,'')}
     </div>`);
-  return `<div class="row">\n${columns.join('\n')}\n</div>`;
+  return `<div class="row my-md-5 my-4">\n${columns.join('\n')}\n</div>`;
 }
 
 function makeNestedContent(items = []) {
@@ -95,7 +95,7 @@ function makeSplitQuoteBlock(imageSide, number, withHeading, captionLines = with
   const textMarkup = withHeading ? `<h4>${legacyText(item.title || '')}</h4>\n                    <p>${legacyText(item.text || '')}</p>` : `<p>${legacyText(item.text || '')}</p>`;
   const imageSource = legacyImagePath(item.src, `${LEGACY_IMAGE_ROOT}quote-${number}.webp`);
   const imageAlt = legacyText(item.alt || '');
-  return `<div class="container-fluid px-0 my-5 bg-light-grey">\n    <div class="${rowClass}">\n        <div class="col-lg-5 bg-green-gradient-vertical${imageOrder}">\n            <div class="h-100 align-items-center justify-content-center p-5">\n                <figure class="text-center my-5"><img src="${imageSource}" alt="${imageAlt}" width="450" class="img-fluid"></figure>\n                <div class="font-italic text-center small text-white mt-3">\n                    ${caption}\n                </div>\n            </div>\n        </div>\n        <div class="col-lg-7 align-self-center${textOrder}">\n            <div class="py-5 px-3 px-md-7">\n                ${textMarkup}\n            </div>\n        </div>\n    </div>\n</div>`;
+  return `<div class="container-fluid px-0 my-5 bg-light-grey">\n    <div class="${rowClass}">\n        <div class="col-lg-5 bg-green-gradient-vertical${imageOrder}">\n            <div class="h-100 align-items-center justify-content-center p-5">\n                <figure class="text-center"><img src="${imageSource}" alt="${imageAlt}" width="450" class="img-fluid"></figure>\n                <div class="font-italic text-center small text-white mt-3">\n                    ${caption}\n                </div>\n            </div>\n        </div>\n        <div class="col-lg-7 align-self-center${textOrder}">\n            <div class="py-5 px-3 px-md-7">\n                ${textMarkup}\n            </div>\n        </div>\n    </div>\n</div>`;
 }
 
 function makeSplitMediaBlock(imageSide, number, withHeading, item = {}) {
@@ -104,9 +104,9 @@ function makeSplitMediaBlock(imageSide, number, withHeading, item = {}) {
   const heading = withHeading ? `                <h4>${legacyText(item.title || '')}</h4>\n` : '';
   const paragraphs = `                <p>${legacyText(item.text || '')}</p>\n                <p>${legacyText(item.text2 || '')}</p>`;
   if (imageSide === 'left') {
-    return `<div class="container-fluid px-0 my-5 bg-light-grey">\n    <div class="row justify-content-lg-start justify-content-center no-gutters">\n        <div class="col-lg-6 col-xl-5 bg-split-news-left mb-md-0 mb-4">\n            <div class="d-flex h-100 align-items-center justify-content-center p-4 p-md-6">\n                <img src="${imagePath}" alt="${alt}" width="600" class="img-fluid">\n            </div>\n        </div>\n        <div class="col-md-10 col-lg-6 col-xl-6 align-self-center">\n            <div class="py-5 px-3 px-md-5 pl-xl-0">\n${heading}${paragraphs}\n            </div>\n        </div>\n    </div>\n</div>`;
+    return `<div class="container-fluid px-0 my-5 bg-light-grey">\n    <div class="row justify-content-lg-start justify-content-center no-gutters">\n        <div class="col-lg-6 col-xl-5 bg-split-news-left mb-md-0 mb-4">\n            <div class="d-flex h-100 align-items-center justify-content-center p-4 p-md-6">\n                <img src="${imagePath}" alt="${alt}" width="600" class="img-fluid">\n            </div>\n        </div>\n        <div class="col-md-10 col-lg-6 col-xl-6 align-self-center">\n            <div class="py-0 px-3 px-md-5 pl-xl-0 my-md-5 my-4">\n${heading}${paragraphs}\n            </div>\n        </div>\n    </div>\n</div>`;
   }
-  return `<div class="container-fluid px-0 my-5 bg-light-grey">\n    <div class="row no-gutters justify-content-end">\n        <div class="col-lg-6 col-xl-5 order-lg-2 bg-split-news-right py-5">\n            <div class="d-flex h-100 align-items-center justify-content-center p-5">\n                <img src="${imagePath}" alt="${alt}" width="800" class="img-fluid">\n            </div>\n        </div>\n        <div class="col-lg-6 col-xl-5 align-self-center order-lg-1">\n            <div class="py-5 px-3 px-md-5 pl-xl-0">\n${heading}${paragraphs}\n            </div>\n        </div>\n    </div>\n</div>`;
+  return `<div class="container-fluid px-0 my-5 bg-light-grey">\n    <div class="row no-gutters justify-content-end">\n        <div class="col-lg-6 col-xl-5 order-lg-2 bg-split-news-right py-5">\n            <div class="d-flex h-100 align-items-center justify-content-center p-5">\n                <img src="${imagePath}" alt="${alt}" width="800" class="img-fluid">\n            </div>\n        </div>\n        <div class="col-lg-6 align-self-center order-lg-1">\n            <div class="py-5 px-3 px-md-5 pl-xl-0">\n${heading}${paragraphs}\n            </div>\n        </div>\n    </div>\n</div>`;
 }
 
 function makeMediaPattern(columns = '1', item = {}) {

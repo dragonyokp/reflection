@@ -1290,8 +1290,10 @@
     const markup = [];
     for (let index = 0; index < elements.length;) {
       const {end} = photoRowAt(elements,index);
-      const blocks = elements.slice(index,end).map(renderBlock).join('');
-      markup.push(end-index > 1 ? `<div class="board-photo-row" style="--photo-count:${end-index}">${blocks}</div>` : blocks);
+      const items = elements.slice(index,end);
+      const blocks = items.map(renderBlock).join('');
+      const wide = items.some(isWideRowPhoto);
+      markup.push(end-index > 1 ? `<div class="board-photo-row${wide ? ' board-photo-row-wide' : ''}" style="--photo-count:${end-index}">${blocks}</div>` : blocks);
       index = end;
     }
     return markup.join('');
@@ -2545,13 +2547,19 @@
     setElements(next,selected);
   }
 
+  const greenMediaColumn = '.row > :is(.bg-split-news-left,.bg-split-news-right,[class*="col-"].bg-green-gradient-vertical)';
+
   function stripNestedWrappers(markup) {
     const hasCmsLayout = markup.includes('data-cms-surface');
     if (!hasCmsLayout && !markup.includes('data-studio-nest') && !markup.includes('data-studio-photo-row')) return markup;
     const fragment = document.createElement('template');
     fragment.innerHTML = markup;
     $$('[data-studio-nest]',fragment.content).forEach(node => node.replaceWith(...node.childNodes));
-    $$('[data-studio-photo-row]',fragment.content).forEach(node => node.removeAttribute('data-studio-photo-row'));
+    $$('[data-studio-photo-row]',fragment.content).forEach(row => {
+      row.removeAttribute('data-studio-photo-row');
+      if (!row.closest(greenMediaColumn)) row.classList.add('my-md-5','my-4');
+      $$('figure.my-5:has(img)',row).forEach(figure => figure.classList.remove('my-5'));
+    });
     if (hasCmsLayout) {
       $$('[data-cms-surface]',fragment.content).forEach(surface => {
         if (!surface.querySelector('[data-cms-column]:not(:empty)')) surface.remove();
@@ -2840,8 +2848,11 @@
   const imageFilename = (element,index = 0) => `reflection-${activeDraftId.slice(-8)}-${element.id}-${index+1}.webp`;
   const exportImageSrc = (element,index,directory) => directory === null ? '' : directory + imageFilename(element,index);
 
+  const isWideRowPhoto = photo => photo.sourceKind === 'highlight' || photo.legacyType === 'highlightImage' || photo.imageStyle === 'highlight';
+
   function exportPhotoRow(photos,directory) {
     const column = {2:'col-md-6',3:'col-md-4',4:'col-md-3'}[photos.length];
+    const bodyColumn = photos.some(isWideRowPhoto) ? 'col-md-12 col-xl-10 col-xxl-8' : 'col-md-10 col-xl-8 col-xxl-6';
     const cells = photos.map(photo => {
       const sourceTag = photo.type === 'sourcePage' ? photo.markup.match(/<img\b[^>]*>/i)?.[0] : '';
       const original = sourceTag && photo.originalImages?.[0];
@@ -2849,9 +2860,22 @@
       const src = uploaded && exportImageSrc(photo,0,directory);
       const image = src && sourceTag ? cleanSourceMarkup(sourceTag.replace(/\bsrc=(["'])(?:data:image\/|blob:)[^"']*\1/i,`src="${escapeHtml(src)}"`))
         : !src && original ? cleanSourceMarkup(original) : `<img class="img-fluid" src="${escapeHtml(src || '#')}" alt="${escapeHtml(photo.alt || '')}">`;
-      return `<div class="${column}"><figure class="text-center my-5">${image}</figure></div>`;
+      return `<div class="${column}"><figure class="text-center">${image}</figure></div>`;
     });
-    return `<div class="container">\n<div class="row justify-content-center">\n${cells.join('\n')}\n</div>\n</div>`;
+    return `<div class="container">\n<div class="row justify-content-center">\n<div class="${bodyColumn}">\n<div class="row my-md-5 my-4">\n${cells.join('\n')}\n</div>\n</div>\n</div>\n</div>`;
+  }
+
+  function normalizeGreenMediaSpacing(markup) {
+    if (!markup.includes('my-5') || !/bg-(?:split-news-(?:left|right)|green-gradient-vertical)/.test(markup)) return markup;
+    const fragment = document.createElement('template');
+    fragment.innerHTML = markup;
+    const media = $$(`${greenMediaColumn} :is(figure.my-5:has(img),img.my-5)`,fragment.content);
+    if (!media.length) return markup;
+    for (const node of media) {
+      node.classList.remove('my-5');
+      if (!node.classList.length) node.removeAttribute('class');
+    }
+    return fragment.innerHTML;
   }
 
   function buildExport(items = elements,directory = null) {
@@ -2938,7 +2962,7 @@
     flushLegacy();
     flushSource();
     const markup = contentParts.join('\n\n');
-    if (!formattedFields.size) return markup;
+    if (!formattedFields.size) return normalizeGreenMediaSpacing(markup);
     const fragment = document.createElement('template');
     fragment.innerHTML = markup;
     const walker = document.createTreeWalker(fragment.content,NodeFilter.SHOW_TEXT);
@@ -2969,7 +2993,7 @@
       }
       token.replaceWith(replacement);
     }
-    return fragment.innerHTML;
+    return normalizeGreenMediaSpacing(fragment.innerHTML);
   }
 
   function measureExportImage(image) {
@@ -3031,18 +3055,30 @@
     if (!markup.trim()) { showToast('ยังไม่มีเนื้อหาให้แสดง'); return; }
     const fragment = document.createElement('template');
     fragment.innerHTML = markup;
-    const sources = new Map(boardImagesForExport().map(({name,image}) => [name,image.getAttribute('src')]));
+    const sources = new Map(boardImagesForExport().map(({name,image}) => [name,image]));
     $$('img',fragment.content).forEach(image => {
-      const src = image.getAttribute('src');
-      if (sources.has(src)) image.setAttribute('src',sources.get(src));
+      const name = image.getAttribute('src');
+      const original = sources.get(name);
+      if (!original) return;
+      image.setAttribute('src',original.getAttribute('src'));
+      image.dataset.readingImage = name;
     });
     $$('a[href]',fragment.content).forEach(link => {
       link.setAttribute('href',safeHref(link.getAttribute('href')));
       link.target = '_blank';
       link.rel = 'noopener';
     });
-    $('#boardReadingContent').innerHTML = sourcePreviewMarkup(fragment.innerHTML,true);
+    const preview = $('#boardReadingContent');
+    preview.innerHTML = sourcePreviewMarkup(fragment.innerHTML,true);
     $('#boardPreview').showModal();
+    $$('img[data-reading-image]',preview).forEach(image => {
+      const crop = measureExportImage(sources.get(image.dataset.readingImage));
+      if (!crop) return;
+      image.closest('.source-image-frame').style.aspectRatio = `${crop.boxWidth} / ${crop.boxHeight}`;
+      image.style.objectFit = crop.fit === 'contain' ? 'contain' : 'cover';
+      const scale = image.closest('.source-image-frame').getBoundingClientRect().width / crop.boxWidth;
+      if (scale > 0 && crop.radii.some(Boolean)) image.style.borderRadius = crop.radii.map(radius => `${radius*scale}px`).join(' ');
+    });
   }
 
   let exportMeasurements = new Map();
