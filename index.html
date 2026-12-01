@@ -9,11 +9,11 @@
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
   <link href="https://fonts.googleapis.com/css2?family=IBM+Plex+Sans+Thai:wght@400;500;600;700&family=Manrope:wght@400;500;600;700;800&display=swap" rel="stylesheet">
   <link rel="stylesheet" href="legacy-preview.css?v=3">
-  <link rel="stylesheet" href="studio.css?v=91">
+  <link rel="stylesheet" href="studio.css?v=92">
   <script src="article-templates.js?v=9" defer></script>
   <script src="vendor/ffmpeg/ffmpeg.js" defer></script>
   <script src="app.js?v=6" defer></script>
-  <script src="studio.js?v=79" defer></script>
+  <script src="studio.js?v=80" defer></script>
 </head>
 <body>
   <div class="app-shell">
@@ -159,14 +159,16 @@
       <div class="dialog-head"><h2 id="autoLayoutTitle">จัดหน้าจากข้อความและรูป</h2><button id="closeAutoLayout" type="button" class="close-dialog" aria-label="ปิด">×</button></div>
       <form id="autoLayoutForm">
         <fieldset id="autoLayoutFields">
+          <label for="autoLayoutHeadline">หัวเรื่อง <small>เว้นว่างเพื่อให้แอปเลือกจากข้อความ</small></label>
+          <input id="autoLayoutHeadline" type="text">
           <label for="autoLayoutText">ข้อความบทความ</label>
           <textarea id="autoLayoutText" placeholder="แปะหัวเรื่องและเนื้อหา เว้นบรรทัดว่างระหว่างย่อหน้า"></textarea>
           <div id="autoLayoutDrop">
             <label class="auto-layout-files" for="autoLayoutImages">เลือกรูปหรือลากมาวางที่นี่</label>
             <input id="autoLayoutImages" type="file" accept="image/*" multiple>
           </div>
-          <small>รูปแรกใช้เป็นรูปนำ รูปที่เหลือจะเรียงตามลำดับด้านล่าง</small>
-          <ol id="autoLayoutFileList" hidden></ol>
+          <small>เลือกภาพที่จะใช้เป็นรูปนำ รูปอื่นจะวางตามลำดับที่เพิ่ม</small>
+          <ul id="autoLayoutFileList" hidden></ul>
           <button id="generateAutoLayout" class="editor-export" type="submit" disabled>จัดหน้าแล้วเปิดบอร์ด</button>
         </fieldset>
         <p id="autoLayoutStatus" role="status" hidden></p>

@@ -3291,16 +3291,29 @@
     } finally {bitmap.close?.();}
   }
 
-  function autoLayoutTextBlocks(text) {
-    const sections = text.replace(/\r\n?/g,'\n').trim().split(/\n[ \t]*\n+/).map(section => section.trim()).filter(Boolean);
-    if (!sections.length) return {title:'',body:[]};
-    const first = sections[0].split('\n')[0];
-    const looksLikeHeading = (value,limit) => value.length <= limit && !/[.!?。！？:]$/.test(value) && !/^(?:[#\-*•]|\d+[.)])/.test(value);
-    let title = '';
-    if (/^#\s+/.test(first) || ((sections.length > 1 || sections[0].includes('\n')) && looksLikeHeading(first,100))) {
-      title = first.replace(/^#\s+/,'');
-      sections[0] = sections[0].slice(first.length).trim();
+  function autoLayoutTextBlocks(text,headline) {
+    const normalized = text.replace(/\r\n?/g,'\n').trim();
+    const paragraphs = normalized.split(/\n[ \t]*\n+/);
+    const lines = normalized.split('\n');
+    const hasParagraphLines = lines.filter(line => line.length >= 90).length >= 2 || lines.some(line => /^#{2,6}\s/.test(line));
+    const sections = (paragraphs.length === 1 && hasParagraphLines ? lines : paragraphs).map(section => section.trim()).filter(Boolean);
+    const firstLine = () => sections[0]?.split('\n')[0].trim() || '';
+    const removeFirstLine = () => {
+      const line = sections[0].split('\n')[0];
+      sections[0] = sections[0].slice(line.length).trim();
       if (!sections[0]) sections.shift();
+      return line.trim();
+    };
+    const looksLikeHeading = (value,limit) => value.length <= limit && !/(?:[.!?。！？:]|ได้แก่|ดังนี้)$/.test(value) &&
+      !/^(?:[#\-*•]|\d+[.)])/.test(value);
+    const issueLine = /^(?:บางจากหลากมุมมอง|Bangchak Reflections?)\s+(?:(?:EP\.?|ฉบับที่)\s*)?[0-9๐-๙]+(?:\D|$)/i;
+    const hasMoreText = () => sections.length > 1 || Boolean(sections[0]?.includes('\n'));
+    const issue = hasMoreText() && issueLine.test(firstLine()) ? removeFirstLine() : '';
+    const first = firstLine();
+    const inferred = first.replace(/^#\s+/,'');
+    const title = headline || (/^#\s+/.test(first) || hasMoreText() && looksLikeHeading(first,110) ? inferred : '');
+    if (first && title === inferred) {
+      removeFirstLine();
     }
     const body = sections.flatMap((section,index) => {
       const explicit = section.match(/^#{2,6}\s+([^\n]+)\n?([\s\S]*)$/);
@@ -3308,25 +3321,50 @@
         {type:'legacy',...legacyBlockDefaults('contentHeading'),text:explicit[1].trim()},
         ...(explicit[2].trim() ? [{type:'legacy',...legacyBlockDefaults('contentText'),text:explicit[2].trim()}] : [])
       ];
-      const heading = !section.includes('\n') && looksLikeHeading(section,65) && sections[index+1]?.length > 85;
+      const heading = index > 0 && !section.includes('\n') && looksLikeHeading(section,100) && sections[index+1]?.length >= 100;
       return [{type:'legacy',...legacyBlockDefaults(heading ? 'contentHeading' : 'contentText'),text:section}];
     });
-    return {title,body};
+    return {title,issue,body};
   }
 
-  function makeAutoLayout(text,images) {
-    const {title,body} = autoLayoutTextBlocks(text);
+  function makeAutoLayout(text,headline,images) {
+    const {title,issue,body} = autoLayoutTextBlocks(text,headline);
     const photo = (type,image) => ({type:'legacy',...legacyBlockDefaults(type),...image});
-    const blocks = title ? [{type:'legacy',...legacyBlockDefaults('subtitle'),text:title}] : [];
+    const blocks = [];
+    if (title && issue) {
+      const header = document.createElement('template');
+      header.innerHTML = legacyPatterns.generateHtml([{type:'subtitle',text:title}]);
+      const heading = $('.news__subtitle',header.content);
+      const metadata = document.createElement('p');
+      metadata.className = 'mb-0';
+      metadata.textContent = issue;
+      heading.classList.add('mb-2');
+      heading.after(metadata);
+      blocks.push({type:'sourcePage',title:'หัวเรื่องและข้อมูลฉบับ',sourceKind:'header',sourcePath:[],markup:header.innerHTML,visualTemplate:true});
+    } else if (title) blocks.push({type:'legacy',...legacyBlockDefaults('subtitle'),text:title});
+    else if (issue) blocks.push({type:'legacy',...legacyBlockDefaults('contentText'),text:issue});
     if (images.length) blocks.push(photo('highlightImage',images[0]));
 
     const remaining = images.slice(1);
     const stops = body.flatMap((block,index) => block.legacyType === 'contentText' ? [index+1] : []);
     const groups = Math.min(remaining.length,Math.max(1,Math.ceil(remaining.length/4),Math.ceil(stops.length/2)));
     const after = new Map();
+    let previousStop = -1;
     for (let group=0; group<groups; group++) {
       const photos = remaining.slice(Math.floor(group*remaining.length/groups),Math.floor((group+1)*remaining.length/groups));
-      const insertAt = stops[Math.ceil((group+1)*stops.length/groups)-1] ?? body.length;
+      const target = (group+1)*stops.length/(groups+1)-1;
+      let stop = Math.max(0,Math.round(target));
+      if (stops.length >= groups) {
+        const lastAvailable = stops.length-(groups-group);
+        let best = Infinity;
+        for (let index=previousStop+1; index<=lastAvailable; index++) {
+          const sectionEnd = body[stops[index]]?.legacyType === 'contentHeading';
+          const score = Math.abs(index-target)-(sectionEnd ? 1.5 : 0);
+          if (score < best) {best = score; stop = index;}
+        }
+      }
+      previousStop = stop;
+      const insertAt = stops[stop] ?? body.length;
       const row = photos.map(image => ({
         ...photo('contentQuoteImage',image),
         ...(photos.length > 1 ? {studioRowId:`auto-photo-row-${group}`} : {})
@@ -3339,25 +3377,50 @@
 
   const autoLayoutDialog = $('#autoLayoutDialog');
   const autoLayoutForm = $('#autoLayoutForm');
+  const autoLayoutHeadline = $('#autoLayoutHeadline');
   const autoLayoutText = $('#autoLayoutText');
   const autoLayoutStatus = $('#autoLayoutStatus');
   const autoLayoutImages = $('#autoLayoutImages');
   const autoLayoutDrop = $('#autoLayoutDrop');
   const autoLayoutFiles = [];
+  let autoLayoutCover = null;
   let autoLayoutRun;
 
   function renderAutoLayoutFiles() {
     const list = $('#autoLayoutFileList');
-    list.replaceChildren(...autoLayoutFiles.map((file,index) => {
+    list.replaceChildren(...autoLayoutFiles.map((entry,index) => {
+      const {file,url} = entry;
       const item = document.createElement('li');
+      const thumb = document.createElement('img');
       const label = document.createElement('span');
+      const cover = document.createElement('button');
       const remove = document.createElement('button');
+      thumb.src = url;
+      thumb.alt = '';
       label.textContent = file.name;
+      cover.type = 'button';
+      cover.className = 'auto-cover-button';
+      const selected = autoLayoutCover === entry;
+      cover.textContent = selected ? 'รูปนำ' : 'ใช้เป็นรูปนำ';
+      cover.setAttribute('aria-pressed',String(selected));
+      cover.setAttribute('aria-label',`รูปนำ ${file.name}`);
+      cover.addEventListener('click',() => {
+        autoLayoutCover = entry;
+        renderAutoLayoutFiles();
+        list.children[index].querySelector('.auto-cover-button').focus();
+      });
       remove.type = 'button';
       remove.textContent = 'ลบ';
       remove.setAttribute('aria-label',`ลบ ${file.name}`);
-      remove.addEventListener('click',() => {autoLayoutFiles.splice(index,1);renderAutoLayoutFiles()});
-      item.append(label,remove);
+      remove.addEventListener('click',() => {
+        URL.revokeObjectURL(url);
+        autoLayoutFiles.splice(index,1);
+        if (autoLayoutCover === entry) autoLayoutCover = autoLayoutFiles[0] || null;
+        renderAutoLayoutFiles();
+        const next = list.children[Math.min(index,list.children.length-1)];
+        (next?.lastElementChild || autoLayoutImages).focus();
+      });
+      item.append(thumb,label,cover,remove);
       return item;
     }));
     list.hidden = !autoLayoutFiles.length;
@@ -3365,12 +3428,13 @@
   }
 
   function updateAutoLayoutReady() {
-    $('#generateAutoLayout').disabled = !autoLayoutText.value.trim() && !autoLayoutFiles.length;
+    $('#generateAutoLayout').disabled = !autoLayoutHeadline.value.trim() && !autoLayoutText.value.trim() && !autoLayoutFiles.length;
   }
 
   function addAutoLayoutFiles(files) {
     if (autoLayoutRun) return;
-    autoLayoutFiles.push(...files);
+    for (const file of files) autoLayoutFiles.push({file,url:URL.createObjectURL(file)});
+    autoLayoutCover ||= autoLayoutFiles[0] || null;
     autoLayoutStatus.hidden = true;
     renderAutoLayoutFiles();
   }
@@ -3383,6 +3447,7 @@
     autoLayoutStatus.hidden = true;
   });
   autoLayoutText.addEventListener('input',updateAutoLayoutReady);
+  autoLayoutHeadline.addEventListener('input',updateAutoLayoutReady);
   autoLayoutImages.addEventListener('change',() => {
     addAutoLayoutFiles(autoLayoutImages.files);
     autoLayoutImages.value = '';
@@ -3404,7 +3469,8 @@
     if (autoLayoutRun || $('#generateAutoLayout').disabled) return;
     const run = autoLayoutRun = {};
     const text = autoLayoutText.value;
-    const files = [...autoLayoutFiles];
+    const headline = autoLayoutHeadline.value.trim();
+    const files = autoLayoutCover ? [autoLayoutCover,...autoLayoutFiles.filter(entry => entry !== autoLayoutCover)].map(entry => entry.file) : [];
     const images = [];
     const rejected = [];
     $('#autoLayoutFields').disabled = true;
@@ -3422,9 +3488,11 @@
         autoLayoutStatus.textContent = `เปิดรูปไม่ได้ ${rejected.join(', ')} กรุณาลบหรือเปลี่ยนไฟล์ก่อนจัดหน้า`;
         return;
       }
-      const {title,blocks} = makeAutoLayout(text,images);
+      const {title,blocks} = makeAutoLayout(text,headline,images);
       if (!blocks.length) return;
+      for (const {url} of autoLayoutFiles) URL.revokeObjectURL(url);
       autoLayoutFiles.length = 0;
+      autoLayoutCover = null;
       autoLayoutForm.reset();
       renderAutoLayoutFiles();
       autoLayoutDialog.close();
